@@ -1,7 +1,9 @@
 package org.bakasu.bakasu.ui.screen.main
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -79,7 +81,11 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.bakasu.bakasu.data.AppSettingsRepository
+import org.bakasu.bakasu.ui.theme.CardConfig
+import org.bakasu.bakasu.ui.theme.ThemeConfig
 import org.json.JSONObject
+import org.koin.compose.koinInject
 
 private const val THEME_PREFS = "home_theme"
 private const val MAX_PACKAGE_BYTES = 128L * 1024L * 1024L
@@ -404,15 +410,41 @@ private fun parseThemePackage(file: File, darkMode: Boolean): ParsedTheme {
     )
 }
 
-private fun applyTheme(context: Context, parsed: ParsedTheme) {
+private fun applyTheme(
+    context: Context,
+    parsed: ParsedTheme,
+    settings: AppSettingsRepository,
+    themeConfig: ThemeConfig,
+    cardConfig: CardConfig,
+) {
     val bgFile = File(context.filesDir, "home_background.png")
     if (parsed.background != null) {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(parsed.background, 0, parsed.background.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("Invalid background image")
+        val bitmap = BitmapFactory.decodeByteArray(parsed.background, 0, parsed.background.size)
+            ?: error("Invalid background image")
         bgFile.writeBytes(parsed.background)
+        // Also feed BakaSU's built-in custom app background so every screen follows the theme.
+        clearBuiltInBackground(context)
+        val builtIn = File(context.filesDir, "custom_background_${System.currentTimeMillis()}.jpg")
+        builtIn.outputStream().use { out ->
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) {
+                error("Failed to encode app background")
+            }
+        }
+        bitmap.recycle()
+        val uri = Uri.fromFile(builtIn)
+        settings.background.update { it.copy(uri = uri.toString(), cachedSeedColor = null) }
+        themeConfig.customBackgroundUri = uri
+        themeConfig.backgroundImageLoaded = false
+        cardConfig.updateBackground(true)
+        cardConfig.save()
     } else {
         bgFile.delete()
+        clearBuiltInBackground(context)
+        settings.background.update { it.copy(uri = null, cachedSeedColor = null) }
+        themeConfig.customBackgroundUri = null
+        themeConfig.backgroundImageLoaded = false
+        cardConfig.updateBackground(false)
+        cardConfig.save()
     }
     val headerFile = File(context.filesDir, "home_header.png")
     if (parsed.header != null) {
@@ -428,10 +460,28 @@ private fun applyTheme(context: Context, parsed: ParsedTheme) {
     }
 }
 
-private fun resetTheme(context: Context) {
+private fun clearBuiltInBackground(context: Context) {
+    context.filesDir.listFiles { file ->
+        file.name == "custom_background.jpg" || file.name.startsWith("custom_background_")
+    }?.forEach { runCatching { it.delete() } }
+    File(context.filesDir, "blured_custom_background.jpg").delete()
+}
+
+private fun resetTheme(
+    context: Context,
+    settings: AppSettingsRepository,
+    themeConfig: ThemeConfig,
+    cardConfig: CardConfig,
+) {
     listOf("home_header.png", "home_background.png").forEach {
         File(context.filesDir, it).delete()
     }
+    clearBuiltInBackground(context)
+    settings.background.update { it.copy(uri = null, cachedSeedColor = null) }
+    themeConfig.customBackgroundUri = null
+    themeConfig.backgroundImageLoaded = false
+    cardConfig.updateBackground(false)
+    cardConfig.save()
     context.getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
 }
 
@@ -477,6 +527,9 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val darkMode = isSystemInDarkTheme()
+    val settings = koinInject<AppSettingsRepository>()
+    val themeConfig = koinInject<ThemeConfig>()
+    val cardConfig = koinInject<CardConfig>()
     val prefs = remember { context.getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE) }
     var base by remember { mutableStateOf(prefs.getString("store_base", ThemeStoreNet.SOURCES.first().first) ?: ThemeStoreNet.SOURCES.first().first) }
     var themes by remember { mutableStateOf<List<StoreTheme>>(emptyList()) }
@@ -563,7 +616,7 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                     }
                     try {
                         val parsed = parseThemePackage(file, dark)
-                        applyTheme(context, parsed)
+                        applyTheme(context, parsed, settings, themeConfig, cardConfig)
                     } finally {
                         file.delete()
                     }
@@ -666,7 +719,7 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                     Spacer(modifier = Modifier.height(12.dp))
                     TextButton(onClick = { reload() }) { Text("Retry") }
                     TextButton(onClick = {
-                        resetTheme(context)
+                        resetTheme(context, settings, themeConfig, cardConfig)
                         Toast.makeText(context, "Theme reset", Toast.LENGTH_SHORT).show()
                         onDismiss()
                     }) {
@@ -701,7 +754,7 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                             horizontalArrangement = Arrangement.Center,
                         ) {
                             TextButton(onClick = {
-                                resetTheme(context)
+                                resetTheme(context, settings, themeConfig, cardConfig)
                                 Toast.makeText(context, "Theme reset", Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             }) {
