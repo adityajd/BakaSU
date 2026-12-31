@@ -125,8 +125,8 @@ private data class ParsedTheme(
 
 private object ThemeStoreNet {
     val SOURCES = listOf(
-        "https://theme.shirkneko.top/" to "Kaorios",
-        "https://themes.neko.shirkneko.top:8443/" to "Kaorios Mirror",
+        "https://themes.neko.shirkneko.top:8443/" to "Kaorios Mirror (8443)",
+        "https://theme.shirkneko.top/" to "Kaorios Primary",
     )
 
     val client: OkHttpClient = OkHttpClient.Builder()
@@ -469,16 +469,33 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
         loading = true
         error = null
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { ThemeStoreNet.loadCatalog(base) }
+            val candidates = listOf(base) +
+                ThemeStoreNet.SOURCES.map { it.first }.filter { it != base }
+            var found: List<StoreTheme>? = null
+            var usedBase = base
+            var lastError: Throwable? = null
+            for (candidate in candidates) {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { ThemeStoreNet.loadCatalog(candidate) }
+                }
+                result.onSuccess {
+                    found = it
+                    usedBase = candidate
+                }.onFailure { lastError = it }
+                if (found != null) break
             }
-            result.onSuccess {
-                themes = it
-                loading = false
-            }.onFailure {
-                error = it.message ?: "Failed to load catalog"
-                loading = false
+            val catalog = found
+            if (catalog != null) {
+                if (usedBase != base) {
+                    base = usedBase
+                    prefs.edit().putString("store_base", usedBase).apply()
+                }
+                themes = catalog
+                error = null
+            } else {
+                error = lastError?.message ?: "Failed to load catalog"
             }
+            loading = false
         }
     }
 
