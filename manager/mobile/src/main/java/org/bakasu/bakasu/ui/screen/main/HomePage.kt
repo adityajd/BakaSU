@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -164,11 +165,13 @@ private fun rememberHomeImage(context: Context, name: String, version: Int): Ima
 
 private fun saveHomeImage(context: Context, uri: Uri, name: String): Boolean {
     return runCatching {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            val bytes = input.readBytes()
-            if (bytes.isEmpty()) return false
+        val input = context.contentResolver.openInputStream(uri) ?: return@runCatching false
+        input.use { stream ->
+            val bytes = stream.readBytes()
+            if (bytes.isEmpty()) return@use false
             File(context.filesDir, name).writeBytes(bytes)
-        } ?: false
+            true
+        }
     }.getOrDefault(false)
 }
 
