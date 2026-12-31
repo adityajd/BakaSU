@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -135,9 +135,9 @@ private object Bento {
 
     val HorizontalPadding = 16.dp
     val GridSpacing = 12.dp
-    val HeroMinHeight = 204.dp
-    val CardShape = RoundedCornerShape(24.dp)
-    val AvatarShape = RoundedCornerShape(14.dp)
+    val HeroMinHeight = 260.dp
+    val CardShape = RoundedCornerShape(28.dp)
+    val AvatarShape = RoundedCornerShape(16.dp)
 
     val HeroTitleBrush = Brush.linearGradient(listOf(Color.White, IceTint))
     val HeroBorderBrush = Brush.verticalGradient(
@@ -183,11 +183,9 @@ private data class InfoRowItem(
 )
 
 @Composable
-private fun rememberHomeImage(context: Context, name: String, version: Int, themeVersion: Int): ImageBitmap? {
-    return remember(version, themeVersion, context) {
-        val file = File(context.filesDir, name)
-        if (file.isFile) BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() else null
-    }
+private fun rememberHomeImage(context: Context, name: String, version: Int, themeVersion: Int): ImageBitmap? = remember(version, themeVersion, context) {
+    val file = File(context.filesDir, name)
+    if (file.isFile) BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() else null
 }
 
 private fun saveHomeImage(context: Context, uri: Uri, name: String): Boolean {
@@ -247,16 +245,18 @@ private fun bentoCardColors(): Pair<Color, Color> {
 @Composable
 private fun TopActionCircle(
     onClick: () -> Unit,
-    themeVersion: Int,
     content: @Composable () -> Unit,
 ) {
-    val (container, border) = key(themeVersion) { bentoCardColors() }
+    val dark = isSystemInDarkTheme()
+    val circleBg = if (dark) Color(0xFF1B2233) else Color.White.copy(alpha = 0.96f)
+    val circleBorder = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(52.dp)
+            .shadow(2.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.06f))
             .clip(CircleShape)
-            .background(container)
-            .border(0.75.dp, border, CircleShape)
+            .background(circleBg)
+            .border(0.75.dp, circleBorder, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -533,9 +533,9 @@ private fun BentoTopBar(
         title = {
             Text(
                 text = styledTitle,
-                fontSize = 24.sp,
+                fontSize = 30.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.5).sp,
+                letterSpacing = (-0.8).sp,
             )
         },
         actions = {
@@ -545,32 +545,31 @@ private fun BentoTopBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TopActionCircle(onClick = onThemeStore, themeVersion = themeVersion) {
+                    TopActionCircle(onClick = onThemeStore) {
                         Icon(
                             imageVector = Icons.TwoTone.Palette,
                             contentDescription = "Theme Store",
                             tint = iconTint,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
-                    TopActionCircle(onClick = onCustomize, themeVersion = themeVersion) {
+                    TopActionCircle(onClick = onCustomize) {
                         Icon(
                             imageVector = Icons.TwoTone.Image,
                             contentDescription = "Change header picture",
                             tint = iconTint,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                     if (uiState.systemInfo.susfsVersionSupported && uiState.systemStatus.isFullFeatured) {
                         TopActionCircle(
                             onClick = { navigator.push(Route.SuSFSConfig) },
-                            themeVersion = themeVersion,
                         ) {
                             Icon(
                                 imageVector = Icons.TwoTone.Tune,
                                 contentDescription = stringResource(R.string.susfs_config_setting_title),
                                 tint = iconTint,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(24.dp),
                             )
                         }
                     }
@@ -580,13 +579,12 @@ private fun BentoTopBar(
                             Box {
                                 TopActionCircle(
                                     onClick = { showDropdown = true },
-                                    themeVersion = themeVersion,
                                 ) {
                                     Icon(
                                         imageVector = Icons.TwoTone.PowerSettingsNew,
                                         contentDescription = stringResource(R.string.reboot),
                                         tint = Bento.PowerRed,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(24.dp),
                                     )
                                 }
                                 DropdownMenuPopup(
@@ -701,7 +699,7 @@ private fun BentoHeroCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = Bento.HeroMinHeight)
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                    .padding(horizontal = 22.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 // Baris atas: Avatar di kiri, Badge GKI/LKM/KPM di kanan
@@ -720,7 +718,7 @@ private fun BentoHeroCard(
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
+                                .size(56.dp)
                                 .clip(Bento.AvatarShape)
                                 .background(Color.White.copy(alpha = 0.12f))
                                 .border(1.dp, Color.White.copy(alpha = 0.28f), Bento.AvatarShape)
@@ -739,7 +737,7 @@ private fun BentoHeroCard(
                                     painter = painterResource(R.drawable.ic_launcher_foreground),
                                     contentDescription = "Change avatar",
                                     tint = Color.Unspecified,
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.size(48.dp),
                                 )
                             }
                         }
@@ -753,10 +751,10 @@ private fun BentoHeroCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(dotColor))
                         Text(
                             text = badgeText,
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
                             maxLines = 1,
@@ -770,8 +768,8 @@ private fun BentoHeroCard(
                     modifier = Modifier.padding(top = 12.dp, bottom = 10.dp),
                     style = TextStyle(
                         brush = Bento.HeroTitleBrush,
-                        fontSize = 34.sp,
-                        lineHeight = 38.sp,
+                        fontSize = 40.sp,
+                        lineHeight = 44.sp,
                         fontWeight = FontWeight.Bold,
                         shadow = Shadow(Bento.BadgeBg.copy(alpha = 0.55f), Offset(0f, 2f), 10f),
                     ),
@@ -793,7 +791,7 @@ private fun BentoHeroCard(
                     ) {
                         Text(
                             text = versionPill,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace,
                             color = Color.White,
@@ -813,11 +811,11 @@ private fun BentoHeroCard(
                             imageVector = Icons.TwoTone.VerifiedUser,
                             contentDescription = null,
                             tint = selinuxColor,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = metaLine,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color.White.copy(alpha = 0.95f),
                             maxLines = 1,

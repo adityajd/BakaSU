@@ -317,6 +317,7 @@ private fun isThemeImage(name: String): Boolean = when (name) {
     "background_light", "background_dark", "card_background_light", "card_background_dark",
     "header", "avatar",
     -> true
+
     else -> false
 }
 
@@ -506,8 +507,11 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
         val list = themes.filter { theme ->
             val tagMatch = when (tag) {
                 "All" -> true
+
                 "Adaptive" -> theme.adaptive
+
                 "Dynamic" -> theme.dynamic
+
                 else -> theme.tags.any { it.equals(tag, ignoreCase = true) } ||
                     theme.name.contains(tag, ignoreCase = true)
             }
