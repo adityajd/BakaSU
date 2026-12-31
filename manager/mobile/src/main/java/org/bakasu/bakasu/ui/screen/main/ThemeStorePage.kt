@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.twotone.ArrowBack
+import androidx.compose.material.icons.twotone.Close
 import androidx.compose.material.icons.twotone.Palette
 import androidx.compose.material.icons.twotone.Refresh
 import androidx.compose.material.icons.twotone.Search
@@ -116,6 +117,7 @@ private data class StoreTheme(
     val sha256: String,
     val path: String,
     val previewPath: String,
+    val screenshotPaths: List<String>,
     val downloads: Long,
     val heat: Long,
     val updatedAt: String,
@@ -207,6 +209,14 @@ private object ThemeStoreNet {
             } else {
                 emptyList()
             }
+            val shotsJson = o.optJSONArray("screenshotPaths")
+            val screenshots = if (shotsJson != null) {
+                (0 until shotsJson.length())
+                    .map { shotsJson.optString(it) }
+                    .filter { it.isNotBlank() && !it.contains("..") }
+            } else {
+                emptyList()
+            }
             StoreTheme(
                 id = o.optString("id", ""),
                 version = o.optInt("version", 1),
@@ -220,6 +230,7 @@ private object ThemeStoreNet {
                 sha256 = o.optString("sha256", ""),
                 path = path,
                 previewPath = o.optString("previewPath", ""),
+                screenshotPaths = screenshots,
                 downloads = o.optLong("downloads", 0L),
                 heat = o.optLong("heat", o.optLong("downloads", 0L)),
                 updatedAt = o.optString("updatedAt", ""),
@@ -542,6 +553,8 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var showSources by remember { mutableStateOf(false) }
+    var fullPreviewPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    var fullPreviewIndex by remember { mutableIntStateOf(0) }
 
     fun reload() {
         loading = true
@@ -772,31 +785,19 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                 title = { Text(theme.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 text = {
                     Column {
-                        val preview = rememberPreview(base, theme.previewPath)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFF10214A), Color(0xFF28559A)),
-                                    ),
-                                    RoundedCornerShape(14.dp),
-                                )
-                                .clip(RoundedCornerShape(14.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (preview != null) {
-                                Image(
-                                    bitmap = preview,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                            }
+                        val previewPaths = remember(theme) {
+                            (listOf(theme.previewPath) + theme.screenshotPaths)
+                                .filter { it.isNotBlank() }
+                                .distinct()
                         }
+                        ThemePreviewStrip(
+                            paths = previewPaths,
+                            base = base,
+                            onOpenFull = { index ->
+                                fullPreviewPaths = previewPaths
+                                fullPreviewIndex = index
+                            },
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text("by ${theme.author} · v${theme.version}", fontSize = 12.sp)
                         Text(
@@ -848,6 +849,106 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                     TextButton(onClick = { showSources = false }) { Text("Close") }
                 },
             )
+        }
+
+        if (fullPreviewPaths.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .clickable { fullPreviewPaths = emptyList() },
+                contentAlignment = Alignment.Center,
+            ) {
+                val current = fullPreviewPaths.getOrElse(fullPreviewIndex) { "" }
+                val image = rememberPreview(base, current)
+                if (image != null) {
+                    Image(
+                        bitmap = image,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    CircularProgressIndicator()
+                }
+                IconButton(
+                    onClick = { fullPreviewPaths = emptyList() },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                ) {
+                    Icon(Icons.TwoTone.Close, contentDescription = "Close", tint = Color.White)
+                }
+                Row(
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (fullPreviewPaths.size > 1) {
+                        TextButton(onClick = {
+                            fullPreviewIndex = (fullPreviewIndex - 1 + fullPreviewPaths.size) % fullPreviewPaths.size
+                        }) {
+                            Text("Prev", color = Color.White)
+                        }
+                    }
+                    Text(
+                        text = "${fullPreviewIndex + 1} / ${fullPreviewPaths.size}",
+                        fontSize = 12.sp,
+                        color = Color.White,
+                    )
+                    if (fullPreviewPaths.size > 1) {
+                        TextButton(onClick = {
+                            fullPreviewIndex = (fullPreviewIndex + 1) % fullPreviewPaths.size
+                        }) {
+                            Text("Next", color = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePreviewStrip(
+    paths: List<String>,
+    base: String,
+    onOpenFull: (Int) -> Unit,
+) {
+    var index by remember(paths) { mutableIntStateOf(0) }
+    val current = paths.getOrElse(index) { "" }
+    val bitmap = rememberPreview(base, current)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(200.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF10214A), Color(0xFF28559A))))
+            .clickable { onOpenFull(index) },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        }
+    }
+    if (paths.size > 1) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = { index = (index - 1 + paths.size) % paths.size }) {
+                Text("Prev")
+            }
+            Text("${index + 1} / ${paths.size}", fontSize = 11.sp)
+            TextButton(onClick = { index = (index + 1) % paths.size }) {
+                Text("Next")
+            }
         }
     }
 }
