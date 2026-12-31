@@ -61,6 +61,7 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -175,9 +176,11 @@ private data class InfoRowItem(
 )
 
 @Composable
-private fun rememberHomeImage(context: Context, name: String, version: Int): ImageBitmap? = remember(version, context) {
-    val file = File(context.filesDir, name)
-    if (file.isFile) BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() else null
+private fun rememberHomeImage(context: Context, name: String, version: Int, themeVersion: Int): ImageBitmap? {
+    return remember(version, themeVersion, context) {
+        val file = File(context.filesDir, name)
+        if (file.isFile) BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() else null
+    }
 }
 
 private fun saveHomeImage(context: Context, uri: Uri, name: String): Boolean {
@@ -269,11 +272,12 @@ fun HomePage(
     var pickTarget by remember { mutableStateOf("") }
     var showCustomizeDialog by remember { mutableStateOf(false) }
     var showThemeStore by remember { mutableStateOf(false) }
+    var themeVersion by remember { mutableIntStateOf(0) }
     var cropHeader by remember { mutableStateOf(true) }
 
-    val avatarBitmap = rememberHomeImage(context, Bento.AVATAR_FILE, avatarVersion)
-    val headerBitmap = rememberHomeImage(context, Bento.HEADER_FILE, headerVersion)
-    val backgroundBitmap = rememberHomeImage(context, Bento.BACKGROUND_FILE, backgroundVersion)
+    val avatarBitmap = rememberHomeImage(context, Bento.AVATAR_FILE, avatarVersion, themeVersion)
+    val headerBitmap = rememberHomeImage(context, Bento.HEADER_FILE, headerVersion, themeVersion)
+    val backgroundBitmap = rememberHomeImage(context, Bento.BACKGROUND_FILE, backgroundVersion, themeVersion)
 
     val cropLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -450,18 +454,21 @@ fun HomePage(
                 }
 
                 if (uiState.isExtendedDataLoaded) {
-                    item { BentoInfoCards(uiState = uiState) }
+                    item { BentoInfoCards(uiState = uiState, themeVersion = themeVersion) }
                 }
 
                 if (!uiState.isSimpleMode) {
-                    item { DonateCard(uiState.showHomeCardIcons) }
-                    item { LearnMoreCard(uiState.showHomeCardIcons) }
+                    item { DonateCard(uiState.showHomeCardIcons, themeVersion) }
+                    item { LearnMoreCard(uiState.showHomeCardIcons, themeVersion) }
                 }
             }
         }
 
         if (showThemeStore) {
-            ThemeStoreOverlay(onDismiss = { showThemeStore = false })
+            ThemeStoreOverlay(onDismiss = {
+                showThemeStore = false
+                themeVersion++
+            })
         }
     }
 }
@@ -754,7 +761,7 @@ private fun formatManagerVersion(version: Triple<String, Int, Int>): String {
 }
 
 @Composable
-private fun BentoInfoCards(uiState: HomeUiState) {
+private fun BentoInfoCards(uiState: HomeUiState, themeVersion: Int) {
     val info = uiState.systemInfo
     val managerVersion = formatManagerVersion(info.managerVersion)
     val seccompDisplay = when (info.seccompStatus) {
@@ -773,6 +780,7 @@ private fun BentoInfoCards(uiState: HomeUiState) {
 
     Column(verticalArrangement = Arrangement.spacedBy(Bento.GridSpacing)) {
         BentoInfoCard(
+            themeVersion = themeVersion,
             rows = listOf(
                 InfoRowItem(
                     label = stringResource(R.string.home_manager_version),
@@ -798,6 +806,7 @@ private fun BentoInfoCards(uiState: HomeUiState) {
             ),
         )
         BentoInfoCard(
+            themeVersion = themeVersion,
             rows = listOf(
                 InfoRowItem(
                     label = stringResource(R.string.home_selinux_status),
@@ -815,11 +824,11 @@ private fun BentoInfoCards(uiState: HomeUiState) {
 }
 
 @Composable
-private fun BentoInfoCard(rows: List<InfoRowItem>) {
+private fun BentoInfoCard(rows: List<InfoRowItem>, themeVersion: Int) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
-    val (container, border) = bentoCardColors()
+    val (container, border) = remember(themeVersion) { bentoCardColors() }
 
     fun copyValue(label: String, value: String) {
         clipboard.setText(AnnotatedString(value))
@@ -935,10 +944,10 @@ fun RebootDropdownItems(
 }
 
 @Composable
-fun LearnMoreCard(showIcon: Boolean) {
+fun LearnMoreCard(showIcon: Boolean, themeVersion: Int = 0) {
     val uriHandler = LocalUriHandler.current
     val url = stringResource(R.string.home_learn_kernelsu_url)
-    val (container, border) = bentoCardColors()
+    val (container, border) = remember(themeVersion) { bentoCardColors() }
     val accent = if (isSystemInDarkTheme()) Bento.AccentDark else Bento.AccentLight
 
     Row(
@@ -988,10 +997,10 @@ fun LearnMoreCard(showIcon: Boolean) {
 }
 
 @Composable
-fun DonateCard(showIcon: Boolean) {
+fun DonateCard(showIcon: Boolean, themeVersion: Int = 0) {
     val uriHandler = LocalUriHandler.current
     val supportUrl = stringResource(R.string.home_support_url)
-    val (container, border) = bentoCardColors()
+    val (container, border) = remember(themeVersion) { bentoCardColors() }
     val accent = if (isSystemInDarkTheme()) Bento.AccentDark else Bento.AccentLight
 
     Row(
