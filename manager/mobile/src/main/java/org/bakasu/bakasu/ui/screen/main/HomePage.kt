@@ -61,6 +61,7 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -828,7 +829,7 @@ private fun BentoInfoCard(rows: List<InfoRowItem>, themeVersion: Int) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
-    val (container, border) = remember(themeVersion) { bentoCardColors() }
+    val (container, border) = key(themeVersion) { bentoCardColors() }
 
     fun copyValue(label: String, value: String) {
         clipboard.setText(AnnotatedString(value))
@@ -947,7 +948,7 @@ fun RebootDropdownItems(
 fun LearnMoreCard(showIcon: Boolean, themeVersion: Int = 0) {
     val uriHandler = LocalUriHandler.current
     val url = stringResource(R.string.home_learn_kernelsu_url)
-    val (container, border) = remember(themeVersion) { bentoCardColors() }
+    val (container, border) = key(themeVersion) { bentoCardColors() }
     val accent = if (isSystemInDarkTheme()) Bento.AccentDark else Bento.AccentLight
 
     Row(
@@ -1000,7 +1001,7 @@ fun LearnMoreCard(showIcon: Boolean, themeVersion: Int = 0) {
 fun DonateCard(showIcon: Boolean, themeVersion: Int = 0) {
     val uriHandler = LocalUriHandler.current
     val supportUrl = stringResource(R.string.home_support_url)
-    val (container, border) = remember(themeVersion) { bentoCardColors() }
+    val (container, border) = key(themeVersion) { bentoCardColors() }
     val accent = if (isSystemInDarkTheme()) Bento.AccentDark else Bento.AccentLight
 
     Row(
