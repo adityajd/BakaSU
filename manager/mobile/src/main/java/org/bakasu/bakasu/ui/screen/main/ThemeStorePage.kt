@@ -389,8 +389,10 @@ private fun parseThemePackage(file: File, darkMode: Boolean): ParsedTheme {
     val chosenHeader = when {
         json.optBoolean("adaptive", false) && darkMode ->
             cardDark ?: cardLight ?: dynamicHomeCard ?: cardBg
+
         json.optBoolean("adaptive", false) ->
             cardLight ?: cardDark ?: dynamicHomeCard ?: cardBg
+
         else -> header ?: dynamicHomeCard ?: cardBg
     }
     return ParsedTheme(

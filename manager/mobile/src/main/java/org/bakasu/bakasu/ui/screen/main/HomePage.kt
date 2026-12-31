@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,7 +47,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,7 +56,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,7 +102,6 @@ import java.io.File
 import org.bakasu.bakasu.Natives.KernelPatchImplementation
 import org.bakasu.bakasu.R
 import org.bakasu.bakasu.magica.MagicaService
-import org.bakasu.bakasu.ui.component.AppTopAppBar
 import org.bakasu.bakasu.ui.component.KsuIsValid
 import org.bakasu.bakasu.ui.component.SwipeableSnackbarHost
 import org.bakasu.bakasu.ui.component.rememberLoadingDialog
@@ -493,7 +491,6 @@ fun HomePage(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BentoTopBar(
     uiState: HomeUiState,
@@ -501,7 +498,6 @@ private fun BentoTopBar(
     onReboot: (String) -> Unit,
     onThemeStore: () -> Unit,
     onCustomize: () -> Unit,
-    scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
     val navigator = LocalNavigator.current
     val appName = stringResource(R.string.app_name)
@@ -521,93 +517,96 @@ private fun BentoTopBar(
         }
     }
 
-    AppTopAppBar(
-        title = {
-            Text(
-                text = styledTitle,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.8).sp,
-            )
-        },
-        actions = {
-            if (uiState.isCoreDataLoaded) {
-                Row(
-                    modifier = Modifier.padding(end = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TopActionCircle(onClick = onThemeStore) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+            .padding(horizontal = Bento.HorizontalPadding, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = styledTitle,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.8).sp,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+        )
+        if (uiState.isCoreDataLoaded) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TopActionCircle(onClick = onThemeStore) {
+                    Icon(
+                        imageVector = Icons.TwoTone.Palette,
+                        contentDescription = "Theme Store",
+                        tint = iconTint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                TopActionCircle(onClick = onCustomize) {
+                    Icon(
+                        imageVector = Icons.TwoTone.Image,
+                        contentDescription = "Change header picture",
+                        tint = iconTint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                if (uiState.systemInfo.susfsVersionSupported && uiState.systemStatus.isFullFeatured) {
+                    TopActionCircle(
+                        onClick = { navigator.push(Route.SuSFSConfig) },
+                    ) {
                         Icon(
-                            imageVector = Icons.TwoTone.Palette,
-                            contentDescription = "Theme Store",
+                            imageVector = Icons.TwoTone.Tune,
+                            contentDescription = stringResource(R.string.susfs_config_setting_title),
                             tint = iconTint,
                             modifier = Modifier.size(24.dp),
                         )
                     }
-                    TopActionCircle(onClick = onCustomize) {
-                        Icon(
-                            imageVector = Icons.TwoTone.Image,
-                            contentDescription = "Change header picture",
-                            tint = iconTint,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    if (uiState.systemInfo.susfsVersionSupported && uiState.systemStatus.isFullFeatured) {
-                        TopActionCircle(
-                            onClick = { navigator.push(Route.SuSFSConfig) },
-                        ) {
-                            Icon(
-                                imageVector = Icons.TwoTone.Tune,
-                                contentDescription = stringResource(R.string.susfs_config_setting_title),
-                                tint = iconTint,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    }
-                    var showDropdown by remember { mutableStateOf(false) }
-                    KsuIsValid(uiState.systemStatus) {
-                        if (uiState.systemStatus.isRootAvailable) {
-                            Box {
-                                TopActionCircle(
-                                    onClick = { showDropdown = true },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.TwoTone.PowerSettingsNew,
-                                        contentDescription = stringResource(R.string.reboot),
-                                        tint = Bento.PowerRed,
-                                        modifier = Modifier.size(24.dp),
+                }
+                var showDropdown by remember { mutableStateOf(false) }
+                KsuIsValid(uiState.systemStatus) {
+                    if (uiState.systemStatus.isRootAvailable) {
+                        Box {
+                            TopActionCircle(
+                                onClick = { showDropdown = true },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.TwoTone.PowerSettingsNew,
+                                    contentDescription = stringResource(R.string.reboot),
+                                    tint = Bento.PowerRed,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                            DropdownMenuPopup(
+                                expanded = showDropdown,
+                                onDismissRequest = { showDropdown = false },
+                            ) {
+                                DropdownMenuGroup(shapes = MenuDefaults.groupShapes()) {
+                                    val pm = LocalContext.current.getSystemService(Context.POWER_SERVICE) as PowerManager?
+                                    var methods = mapOf(
+                                        R.string.reboot to "",
+                                        R.string.reboot_soft to "soft_reboot",
+                                        R.string.reboot_recovery to "recovery",
+                                        R.string.reboot_bootloader to "bootloader",
+                                        R.string.reboot_download to "download",
+                                        R.string.reboot_edl to "edl",
                                     )
-                                }
-                                DropdownMenuPopup(
-                                    expanded = showDropdown,
-                                    onDismissRequest = { showDropdown = false },
-                                ) {
-                                    DropdownMenuGroup(shapes = MenuDefaults.groupShapes()) {
-                                        val pm = LocalContext.current.getSystemService(Context.POWER_SERVICE) as PowerManager?
-                                        var methods = mapOf(
-                                            R.string.reboot to "",
-                                            R.string.reboot_soft to "soft_reboot",
-                                            R.string.reboot_recovery to "recovery",
-                                            R.string.reboot_bootloader to "bootloader",
-                                            R.string.reboot_download to "download",
-                                            R.string.reboot_edl to "edl",
-                                        )
-                                        @Suppress("DEPRECATION")
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && pm?.isRebootingUserspaceSupported == true) {
-                                            methods = methods + (R.string.reboot_userspace to "userspace")
-                                        }
-                                        RebootDropdownItems(methods, onReboot)
+                                    @Suppress("DEPRECATION")
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && pm?.isRebootingUserspaceSupported == true) {
+                                        methods = methods + (R.string.reboot_userspace to "userspace")
                                     }
+                                    RebootDropdownItems(methods, onReboot)
                                 }
                             }
                         }
                     }
                 }
             }
-        },
-        scrollBehavior = scrollBehavior,
-    )
+        }
+    }
 }
 
 @Composable
