@@ -21,17 +21,19 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -663,7 +665,7 @@ private fun BentoHeroCard(
 private fun BentoCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    content: @Composable Column.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val (container, border) = bentoCardColors()
     Column(
@@ -835,6 +837,7 @@ private fun ManagerUpdateCardContent(updateInfo: ManagerUpdateInfo) {
         updateInfo.abi,
     )
     val dialogContent = if (updateInfo.changelog.isBlank()) details else "$details\n\n${updateInfo.changelog}"
+    val updateText = stringResource(R.string.module_update)
     val updateDialog = rememberConfirmDialog(
         onConfirm = { downloadManagerUpdate(context, permissionRequestInterface, updateInfo, enqueueManagerUpdate) },
     )
@@ -847,7 +850,7 @@ private fun ManagerUpdateCardContent(updateInfo: ManagerUpdateInfo) {
                 title = channelTitle,
                 content = dialogContent,
                 markdown = updateInfo.changelog.isNotBlank(),
-                confirm = stringResource(R.string.module_update),
+                confirm = updateText,
             )
         },
     )
