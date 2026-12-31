@@ -339,6 +339,9 @@ private fun parseThemePackage(file: File, darkMode: Boolean): ParsedTheme {
     var lightBg: ByteArray? = null
     var darkBg: ByteArray? = null
     var cardBg: ByteArray? = null
+    var cardLight: ByteArray? = null
+    var cardDark: ByteArray? = null
+    var dynamicHomeCard: ByteArray? = null
     var totalImages = 0L
 
     ZipInputStream(ByteArrayInputStream(plain)).use { zip ->
@@ -352,9 +355,12 @@ private fun parseThemePackage(file: File, darkMode: Boolean): ParsedTheme {
                 if (totalImages > MAX_TOTAL_IMAGE_BYTES) error("Theme images too large")
                 when (entry.name) {
                     "background", "dynamic_wallpaper" -> background = background ?: bytes
-                    "dynamic_home_card", "card_background" -> cardBg = cardBg ?: bytes
+                    "card_background" -> cardBg = cardBg ?: bytes
+                    "dynamic_home_card" -> dynamicHomeCard = bytes
                     "background_light" -> lightBg = bytes
                     "background_dark" -> darkBg = bytes
+                    "card_background_light" -> cardLight = bytes
+                    "card_background_dark" -> cardDark = bytes
                     "header" -> header = bytes
                     "avatar" -> avatar = bytes
                 }
@@ -378,10 +384,18 @@ private fun parseThemePackage(file: File, darkMode: Boolean): ParsedTheme {
         ?: json.optInt("keyColor", -1).takeIf { it >= 0 }
     val alphaPercent = variant?.optInt("cardBackgroundAlphaPercent", -1)?.takeIf { it in 1..100 }
         ?: json.optInt("cardBackgroundAlphaPercent", -1).takeIf { it in 1..100 }
-    val finalBg = chosenBg ?: background ?: cardBg
+    val finalBg = chosenBg ?: background
+    // Header (hero card) uses the theme's card/dynamic-home-card media, never the wallpaper.
+    val chosenHeader = when {
+        json.optBoolean("adaptive", false) && darkMode ->
+            cardDark ?: cardLight ?: dynamicHomeCard ?: cardBg
+        json.optBoolean("adaptive", false) ->
+            cardLight ?: cardDark ?: dynamicHomeCard ?: cardBg
+        else -> header ?: dynamicHomeCard ?: cardBg
+    }
     return ParsedTheme(
         background = finalBg,
-        header = header ?: finalBg,
+        header = chosenHeader,
         avatar = avatar,
         keyColor = keyColor,
         cardAlpha = alphaPercent?.let { it / 100f },
@@ -389,13 +403,21 @@ private fun parseThemePackage(file: File, darkMode: Boolean): ParsedTheme {
 }
 
 private fun applyTheme(context: Context, parsed: ParsedTheme) {
+    val bgFile = File(context.filesDir, "home_background.png")
     if (parsed.background != null) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(parsed.background, 0, parsed.background.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("Invalid background image")
-        File(context.filesDir, "home_background.png").writeBytes(parsed.background)
+        bgFile.writeBytes(parsed.background)
+    } else {
+        bgFile.delete()
     }
-    parsed.header?.let { File(context.filesDir, "home_header.png").writeBytes(it) }
+    val headerFile = File(context.filesDir, "home_header.png")
+    if (parsed.header != null) {
+        headerFile.writeBytes(parsed.header)
+    } else {
+        headerFile.delete()
+    }
     parsed.avatar?.let { File(context.filesDir, "home_avatar.png").writeBytes(it) }
     context.getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE).edit().apply {
         if (parsed.keyColor != null) putInt("key_color", parsed.keyColor) else remove("key_color")

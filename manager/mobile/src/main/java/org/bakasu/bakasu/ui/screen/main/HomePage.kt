@@ -56,9 +56,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,7 +77,6 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -135,7 +132,7 @@ private object Bento {
 
     val HorizontalPadding = 16.dp
     val GridSpacing = 12.dp
-    val HeroMinHeight = 260.dp
+    val HeroMinHeight = 216.dp
     val CardShape = RoundedCornerShape(28.dp)
     val AvatarShape = RoundedCornerShape(16.dp)
 
@@ -288,8 +285,6 @@ fun HomePage(
 
     ReportDrawnWhen { uiState.isInitialDataLoaded }
 
-    val topAppBarState = rememberTopAppBarState()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topAppBarState)
     val navigator = LocalNavigator.current
     val loadingDialog = rememberLoadingDialog()
 
@@ -437,7 +432,6 @@ fun HomePage(
                     onReboot = { viewModel.dispatch(HomeUiAction.Reboot(it)) },
                     onThemeStore = { showThemeStore = true },
                     onCustomize = { showCustomizeDialog = true },
-                    scrollBehavior = scrollBehavior,
                 )
             },
             containerColor = Color.Transparent,
@@ -451,9 +445,7 @@ fun HomePage(
             },
         ) { innerPadding ->
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = Bento.HorizontalPadding,
                     end = Bento.HorizontalPadding,
@@ -699,7 +691,7 @@ private fun BentoHeroCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = Bento.HeroMinHeight)
-                    .padding(horizontal = 22.dp, vertical = 20.dp),
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 // Baris atas: Avatar di kiri, Badge GKI/LKM/KPM di kanan
@@ -768,8 +760,8 @@ private fun BentoHeroCard(
                     modifier = Modifier.padding(top = 12.dp, bottom = 10.dp),
                     style = TextStyle(
                         brush = Bento.HeroTitleBrush,
-                        fontSize = 40.sp,
-                        lineHeight = 44.sp,
+                        fontSize = 36.sp,
+                        lineHeight = 40.sp,
                         fontWeight = FontWeight.Bold,
                         shadow = Shadow(Bento.BadgeBg.copy(alpha = 0.55f), Offset(0f, 2f), 10f),
                     ),
