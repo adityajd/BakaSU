@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.twotone.Image
 import androidx.compose.material.icons.twotone.Palette
 import androidx.compose.material.icons.twotone.PowerSettingsNew
 import androidx.compose.material.icons.twotone.Tune
+import androidx.compose.material.icons.twotone.VerifiedUser
 import androidx.compose.material.icons.twotone.VolunteerActivism
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuGroup
@@ -86,11 +88,14 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,7 +109,6 @@ import org.bakasu.bakasu.magica.MagicaService
 import org.bakasu.bakasu.ui.component.AppTopAppBar
 import org.bakasu.bakasu.ui.component.KsuIsValid
 import org.bakasu.bakasu.ui.component.SwipeableSnackbarHost
-import org.bakasu.bakasu.ui.component.TopBarIconPill
 import org.bakasu.bakasu.ui.component.rememberLoadingDialog
 import org.bakasu.bakasu.ui.navigation.LocalNavigator
 import org.bakasu.bakasu.ui.navigation.Route
@@ -117,48 +121,50 @@ import org.bakasu.bakasu.ui.viewmodel.HomeViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
- * Clean Kaorios/WaguriSU-style home: big header, hero with kernel-mode badge
- * (GKI / LKM / KPM) and tappable avatar, custom header/background image picker,
+ * Clean Kaorios/WaguriSU-style home: two-tone header with circular action pills,
+ * hero card with tappable avatar, kernel-mode badge (GKI / LKM / KPM),
+ * side-by-side version & SELinux pills, custom header/background image picker,
  * frosted tap-to-copy info cards, and unified support/learn-more cards.
  */
 private object Bento {
     val AccentDark = Color(0xFF8BB8F8)
-    val AccentLight = Color(0xFF4577D2)
+    val AccentLight = Color(0xFF2B7FD9)
     val IceTint = Color(0xFFD7ECF4)
     val BadgeBg = Color(0xFF0A0B0F)
+    val PowerRed = Color(0xFFDC3545)
 
     val HorizontalPadding = 16.dp
     val GridSpacing = 12.dp
     val HeroMinHeight = 204.dp
-    val CardShape = RoundedCornerShape(20.dp)
-    val AvatarShape = RoundedCornerShape(13.dp)
+    val CardShape = RoundedCornerShape(24.dp)
+    val AvatarShape = RoundedCornerShape(14.dp)
 
     val HeroTitleBrush = Brush.linearGradient(listOf(Color.White, IceTint))
     val HeroBorderBrush = Brush.verticalGradient(
-        listOf(Color.White.copy(alpha = 0.30f), AccentLight.copy(alpha = 0.24f)),
+        listOf(Color.White.copy(alpha = 0.25f), AccentLight.copy(alpha = 0.20f)),
     )
     val HeroScrimBrush = Brush.verticalGradient(
-        0.0f to Color.Black.copy(alpha = 0.22f),
-        0.45f to Color.Black.copy(alpha = 0.28f),
-        1.0f to Color.Black.copy(alpha = 0.58f),
+        0.0f to Color.Black.copy(alpha = 0.20f),
+        0.45f to Color.Black.copy(alpha = 0.26f),
+        1.0f to Color.Black.copy(alpha = 0.56f),
     )
     val HeroBaseBrush = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF10214A),
-            Color(0xFF1A42AC),
-            Color(0xFF28559A),
-            Color(0xFF111827),
+            Color(0xFF0E162B),
+            Color(0xFF172647),
+            Color(0xFF233961),
+            Color(0xFF121824),
         ),
         start = Offset(0f, 0f),
         end = Offset(900f, 700f),
     )
     val HeroGlowTopBrush = Brush.radialGradient(
-        colors = listOf(Color(0xFF8BB8F8).copy(alpha = 0.42f), Color.Transparent),
-        center = Offset(720f, 120f),
-        radius = 560f,
+        colors = listOf(Color(0xFF8BB8F8).copy(alpha = 0.28f), Color.Transparent),
+        center = Offset(760f, 100f),
+        radius = 520f,
     )
     val HeroGlowBottomBrush = Brush.radialGradient(
-        colors = listOf(Color(0xFFD7ECF4).copy(alpha = 0.24f), Color.Transparent),
+        colors = listOf(Color(0xFFD7ECF4).copy(alpha = 0.16f), Color.Transparent),
         center = Offset(120f, 540f),
         radius = 480f,
     )
@@ -236,6 +242,26 @@ private fun bentoCardColors(): Pair<Color, Color> {
         base.copy(alpha = alpha),
         if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
     )
+}
+
+@Composable
+private fun TopActionCircle(
+    onClick: () -> Unit,
+    themeVersion: Int,
+    content: @Composable () -> Unit,
+) {
+    val (container, border) = key(themeVersion) { bentoCardColors() }
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(container)
+            .border(0.75.dp, border, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
 }
 
 @Composable
@@ -407,6 +433,7 @@ fun HomePage(
             topBar = {
                 BentoTopBar(
                     uiState = uiState,
+                    themeVersion = themeVersion,
                     onReboot = { viewModel.dispatch(HomeUiAction.Reboot(it)) },
                     onThemeStore = { showThemeStore = true },
                     onCustomize = { showCustomizeDialog = true },
@@ -478,69 +505,110 @@ fun HomePage(
 @Composable
 private fun BentoTopBar(
     uiState: HomeUiState,
+    themeVersion: Int,
     onReboot: (String) -> Unit,
     onThemeStore: () -> Unit,
     onCustomize: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
     val navigator = LocalNavigator.current
+    val appName = stringResource(R.string.app_name)
+    val accent = if (isSystemInDarkTheme()) Bento.AccentDark else Bento.AccentLight
+    val iconTint = MaterialTheme.colorScheme.onSurface
+
+    val styledTitle = remember(appName, accent) {
+        buildAnnotatedString {
+            if (appName.endsWith("SU", ignoreCase = true) && appName.length > 2) {
+                append(appName.dropLast(2))
+                withStyle(SpanStyle(color = accent)) {
+                    append(appName.takeLast(2))
+                }
+            } else {
+                append(appName)
+            }
+        }
+    }
+
     AppTopAppBar(
         title = {
             Text(
-                text = stringResource(R.string.app_name),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
+                text = styledTitle,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.5).sp,
             )
         },
         actions = {
             if (uiState.isCoreDataLoaded) {
-                TopBarIconPill(onClick = onThemeStore) {
-                    Icon(
-                        imageVector = Icons.TwoTone.Palette,
-                        contentDescription = "Theme Store",
-                    )
-                }
-                TopBarIconPill(onClick = onCustomize) {
-                    Icon(
-                        imageVector = Icons.TwoTone.Image,
-                        contentDescription = "Change header picture",
-                    )
-                }
-                if (uiState.systemInfo.susfsVersionSupported && uiState.systemStatus.isFullFeatured) {
-                    TopBarIconPill(onClick = { navigator.push(Route.SuSFSConfig) }) {
+                Row(
+                    modifier = Modifier.padding(end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TopActionCircle(onClick = onThemeStore, themeVersion = themeVersion) {
                         Icon(
-                            imageVector = Icons.TwoTone.Tune,
-                            contentDescription = stringResource(R.string.susfs_config_setting_title),
+                            imageVector = Icons.TwoTone.Palette,
+                            contentDescription = "Theme Store",
+                            tint = iconTint,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                }
-                var showDropdown by remember { mutableStateOf(false) }
-                KsuIsValid(uiState.systemStatus) {
-                    if (uiState.systemStatus.isRootAvailable) {
-                        TopBarIconPill(onClick = { showDropdown = true }) {
+                    TopActionCircle(onClick = onCustomize, themeVersion = themeVersion) {
+                        Icon(
+                            imageVector = Icons.TwoTone.Image,
+                            contentDescription = "Change header picture",
+                            tint = iconTint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    if (uiState.systemInfo.susfsVersionSupported && uiState.systemStatus.isFullFeatured) {
+                        TopActionCircle(
+                            onClick = { navigator.push(Route.SuSFSConfig) },
+                            themeVersion = themeVersion,
+                        ) {
                             Icon(
-                                imageVector = Icons.TwoTone.PowerSettingsNew,
-                                contentDescription = stringResource(R.string.reboot),
+                                imageVector = Icons.TwoTone.Tune,
+                                contentDescription = stringResource(R.string.susfs_config_setting_title),
+                                tint = iconTint,
+                                modifier = Modifier.size(20.dp),
                             )
-                            DropdownMenuPopup(
-                                expanded = showDropdown,
-                                onDismissRequest = { showDropdown = false },
-                            ) {
-                                DropdownMenuGroup(shapes = MenuDefaults.groupShapes()) {
-                                    val pm = LocalContext.current.getSystemService(Context.POWER_SERVICE) as PowerManager?
-                                    var methods = mapOf(
-                                        R.string.reboot to "",
-                                        R.string.reboot_soft to "soft_reboot",
-                                        R.string.reboot_recovery to "recovery",
-                                        R.string.reboot_bootloader to "bootloader",
-                                        R.string.reboot_download to "download",
-                                        R.string.reboot_edl to "edl",
+                        }
+                    }
+                    var showDropdown by remember { mutableStateOf(false) }
+                    KsuIsValid(uiState.systemStatus) {
+                        if (uiState.systemStatus.isRootAvailable) {
+                            Box {
+                                TopActionCircle(
+                                    onClick = { showDropdown = true },
+                                    themeVersion = themeVersion,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.TwoTone.PowerSettingsNew,
+                                        contentDescription = stringResource(R.string.reboot),
+                                        tint = Bento.PowerRed,
+                                        modifier = Modifier.size(20.dp),
                                     )
-                                    @Suppress("DEPRECATION")
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && pm?.isRebootingUserspaceSupported == true) {
-                                        methods = methods + (R.string.reboot_userspace to "userspace")
+                                }
+                                DropdownMenuPopup(
+                                    expanded = showDropdown,
+                                    onDismissRequest = { showDropdown = false },
+                                ) {
+                                    DropdownMenuGroup(shapes = MenuDefaults.groupShapes()) {
+                                        val pm = LocalContext.current.getSystemService(Context.POWER_SERVICE) as PowerManager?
+                                        var methods = mapOf(
+                                            R.string.reboot to "",
+                                            R.string.reboot_soft to "soft_reboot",
+                                            R.string.reboot_recovery to "recovery",
+                                            R.string.reboot_bootloader to "bootloader",
+                                            R.string.reboot_download to "download",
+                                            R.string.reboot_edl to "edl",
+                                        )
+                                        @Suppress("DEPRECATION")
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && pm?.isRebootingUserspaceSupported == true) {
+                                            methods = methods + (R.string.reboot_userspace to "userspace")
+                                        }
+                                        RebootDropdownItems(methods, onReboot)
                                     }
-                                    RebootDropdownItems(methods, onReboot)
                                 }
                             }
                         }
@@ -589,7 +657,10 @@ private fun BentoHeroCard(
         status.kernelVersion.isGKI() -> stringResource(R.string.home_not_installed)
         else -> stringResource(R.string.home_unsupported)
     }
-    val metaLine = "SELinux: ${uiState.systemInfo.selinuxStatus.ifBlank { "Unknown" }}"
+    val selinuxText = uiState.systemInfo.selinuxStatus.ifBlank { "Unknown" }
+    val isEnforcing = selinuxText.equals("Enforcing", ignoreCase = true)
+    val selinuxColor = if (isEnforcing) Color(0xFF4ADE80) else Color(0xFFF5B041)
+    val metaLine = "SELinux: $selinuxText"
 
     Column(verticalArrangement = Arrangement.spacedBy(Bento.GridSpacing)) {
         Box(
@@ -630,9 +701,10 @@ private fun BentoHeroCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = Bento.HeroMinHeight)
-                    .padding(16.dp),
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
+                // Baris atas: Avatar di kiri, Badge GKI/LKM/KPM di kanan
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -648,10 +720,10 @@ private fun BentoHeroCard(
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(50.dp)
                                 .clip(Bento.AvatarShape)
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.28f), Bento.AvatarShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), Bento.AvatarShape)
                                 .clickable(onClick = onClickAvatar),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -667,7 +739,7 @@ private fun BentoHeroCard(
                                     painter = painterResource(R.drawable.ic_launcher_foreground),
                                     contentDescription = "Change avatar",
                                     tint = Color.Unspecified,
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(44.dp),
                                 )
                             }
                         }
@@ -675,59 +747,82 @@ private fun BentoHeroCard(
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Bento.BadgeBg.copy(alpha = 0.42f))
-                            .border(0.5.dp, Bento.IceTint.copy(alpha = 0.28f), CircleShape)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                            .background(Bento.BadgeBg.copy(alpha = 0.45f))
+                            .border(0.75.dp, Bento.IceTint.copy(alpha = 0.28f), CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
                         Text(
                             text = badgeText,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Bento.IceTint,
+                            color = Color.White,
                             maxLines = 1,
                         )
                     }
                 }
 
+                // Judul status utama (Working)
                 Text(
                     text = bigTitle,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 10.dp),
                     style = TextStyle(
                         brush = Bento.HeroTitleBrush,
-                        fontSize = 30.sp,
-                        lineHeight = 34.sp,
+                        fontSize = 34.sp,
+                        lineHeight = 38.sp,
                         fontWeight = FontWeight.Bold,
-                        shadow = Shadow(Bento.BadgeBg.copy(alpha = 0.65f), Offset(0f, 2f), 10f),
+                        shadow = Shadow(Bento.BadgeBg.copy(alpha = 0.55f), Offset(0f, 2f), 10f),
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                // Baris bawah: Pill Versi & Pill SELinux berdampingan
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Bento.BadgeBg.copy(alpha = 0.56f))
-                            .border(0.5.dp, Bento.IceTint.copy(alpha = 0.30f), CircleShape)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.26f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
                             text = versionPill,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace,
                             color = Color.White,
                             maxLines = 1,
                         )
                     }
-                    Text(
-                        text = metaLine,
-                        fontSize = 10.5.sp,
-                        color = Bento.IceTint.copy(alpha = 0.90f),
-                        maxLines = 1,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(selinuxColor.copy(alpha = 0.16f))
+                            .border(0.75.dp, selinuxColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.TwoTone.VerifiedUser,
+                            contentDescription = null,
+                            tint = selinuxColor,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = metaLine,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.95f),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
