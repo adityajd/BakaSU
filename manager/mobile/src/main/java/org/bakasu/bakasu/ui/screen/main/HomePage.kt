@@ -1,5 +1,6 @@
 package org.bakasu.bakasu.ui.screen.main
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.twotone.PowerSettingsNew
 import androidx.compose.material.icons.twotone.Tune
 import androidx.compose.material.icons.twotone.VolunteerActivism
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
@@ -84,7 +86,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yalantis.ucrop.UCrop
 import java.io.File
 import org.bakasu.bakasu.Natives.KernelPatchImplementation
 import org.bakasu.bakasu.R
@@ -98,6 +102,7 @@ import org.bakasu.bakasu.ui.component.settings.SegmentedColumn
 import org.bakasu.bakasu.ui.component.settings.SettingsBaseWidget
 import org.bakasu.bakasu.ui.navigation.LocalNavigator
 import org.bakasu.bakasu.ui.navigation.Route
+import org.bakasu.bakasu.ui.screen.themeSettings.crop.BackgroundCropActivity
 import org.bakasu.bakasu.ui.util.LocalSnackbarHost
 import org.bakasu.bakasu.ui.viewmodel.HomeUiAction
 import org.bakasu.bakasu.ui.viewmodel.HomeUiEvent
@@ -175,6 +180,24 @@ private fun saveHomeImage(context: Context, uri: Uri, name: String): Boolean {
     }.getOrDefault(false)
 }
 
+private fun createHeaderCropUris(context: Context, sourceUri: Uri): Pair<Uri, Uri>? {
+    val bytes = runCatching {
+        context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
+    }.getOrNull() ?: return null
+    if (bytes.isEmpty()) return null
+    val input = File(context.cacheDir, "home_header_crop_in").apply {
+        delete()
+        writeBytes(bytes)
+    }
+    val output = File(context.cacheDir, "home_header_crop_out.jpg").apply {
+        delete()
+        createNewFile()
+    }
+    val authority = "${context.packageName}.fileprovider"
+    return FileProvider.getUriForFile(context, authority, input) to
+        FileProvider.getUriForFile(context, authority, output)
+}
+
 @Composable
 private fun bentoCardColors(): Pair<Color, Color> {
     val dark = isSystemInDarkTheme()
@@ -218,25 +241,59 @@ fun HomePage(
     var backgroundVersion by remember { mutableStateOf(0) }
     var pickTarget by remember { mutableStateOf("") }
     var showCustomizeDialog by remember { mutableStateOf(false) }
+    var cropHeader by remember { mutableStateOf(true) }
 
     val avatarBitmap = rememberHomeImage(context, Bento.AVATAR_FILE, avatarVersion)
     val headerBitmap = rememberHomeImage(context, Bento.HEADER_FILE, headerVersion)
     val backgroundBitmap = rememberHomeImage(context, Bento.BACKGROUND_FILE, backgroundVersion)
 
+    val cropLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val output = result.data?.let(UCrop::getOutput)
+            if (output != null && saveHomeImage(context, output, Bento.HEADER_FILE)) {
+                headerVersion++
+                Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Failed to save crop", Toast.LENGTH_SHORT).show()
+            }
+        } else if (result.resultCode == UCrop.RESULT_ERROR) {
+            Toast.makeText(context, "Crop failed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null && pickTarget.isNotEmpty()) {
-            val ok = saveHomeImage(context, uri, pickTarget)
-            if (ok) {
-                when (pickTarget) {
-                    Bento.AVATAR_FILE -> avatarVersion++
-                    Bento.HEADER_FILE -> headerVersion++
-                    Bento.BACKGROUND_FILE -> backgroundVersion++
+            if (pickTarget == Bento.HEADER_FILE && cropHeader) {
+                val uris = createHeaderCropUris(context, uri)
+                if (uris != null) {
+                    val intent = Intent(context, BackgroundCropActivity::class.java).apply {
+                        putExtra(UCrop.EXTRA_INPUT_URI, uris.first)
+                        putExtra(UCrop.EXTRA_OUTPUT_URI, uris.second)
+                        putExtra(UCrop.EXTRA_ASPECT_RATIO_X, 16f)
+                        putExtra(UCrop.EXTRA_ASPECT_RATIO_Y, 10f)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    }
+                    cropLauncher.launch(intent)
+                } else {
+                    Toast.makeText(context, "Failed to load image", Toast.LENGTH_SHORT).show()
                 }
-                Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(context, "Failed to load image", Toast.LENGTH_SHORT).show()
+                val ok = saveHomeImage(context, uri, pickTarget)
+                if (ok) {
+                    when (pickTarget) {
+                        Bento.AVATAR_FILE -> avatarVersion++
+                        Bento.HEADER_FILE -> headerVersion++
+                        Bento.BACKGROUND_FILE -> backgroundVersion++
+                    }
+                    Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Failed to load image", Toast.LENGTH_SHORT).show()
+                }
             }
         }
         pickTarget = ""
@@ -256,6 +313,13 @@ fun HomePage(
             title = { Text("Home appearance") },
             text = {
                 Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = cropHeader, onValueChange = { cropHeader = it })
+                        Text("Crop header picture (16:10)")
+                    }
                     TextButton(onClick = { pickImage(Bento.HEADER_FILE) }) {
                         Text("Change header picture")
                     }
