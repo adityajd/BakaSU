@@ -94,8 +94,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.time.Duration.Companion.milliseconds
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -822,8 +822,11 @@ private fun ManagerUpdateCardContent(updateInfo: ManagerUpdateInfo) {
     val permissionRequestInterface = LocalPermissionRequestInterface.current
     val enqueueManagerUpdate = koinInject<EnqueueManagerUpdateUseCase>()
     val channelTitle = stringResource(
-        if (updateInfo.channel == ManagerUpdateChannel.STABLE) R.string.manager_update_stable
-        else R.string.manager_update_beta
+        if (updateInfo.channel == ManagerUpdateChannel.STABLE) {
+            R.string.manager_update_stable
+        } else {
+            R.string.manager_update_beta
+        },
     )
     val message = if (updateInfo.channel == ManagerUpdateChannel.STABLE) {
         stringResource(R.string.new_version_available, updateInfo.versionCode)
