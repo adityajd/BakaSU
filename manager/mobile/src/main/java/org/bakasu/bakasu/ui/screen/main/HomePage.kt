@@ -157,11 +157,10 @@ private object Bento {
 }
 
 @Composable
-private fun rememberHomeImage(context: Context, name: String, version: Int): ImageBitmap? =
-    remember(version, context) {
-        val file = File(context.filesDir, name)
-        if (file.isFile) BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() else null
-    }
+private fun rememberHomeImage(context: Context, name: String, version: Int): ImageBitmap? = remember(version, context) {
+    val file = File(context.filesDir, name)
+    if (file.isFile) BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() else null
+}
 
 private fun saveHomeImage(context: Context, uri: Uri, name: String): Boolean {
     return runCatching {
@@ -224,10 +223,14 @@ fun HomePage(
     val backgroundBitmap = rememberHomeImage(context, Bento.BACKGROUND_FILE, backgroundVersion)
 
     val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+        contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null && pickTarget.isNotEmpty()) {
             val ok = saveHomeImage(context, uri, pickTarget)
+            if (pickTarget == Bento.HEADER_FILE && ok) {
+                saveHomeImage(context, uri, Bento.BACKGROUND_FILE)
+                backgroundVersion++
+            }
             if (ok) {
                 when (pickTarget) {
                     Bento.AVATAR_FILE -> avatarVersion++
@@ -242,27 +245,29 @@ fun HomePage(
         pickTarget = ""
     }
 
+    fun pickImage(target: String) {
+        showCustomizeDialog = false
+        pickTarget = target
+        imagePicker.launch(
+            ActivityResultContracts.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
+    }
+
     if (showCustomizeDialog) {
         AlertDialog(
             onDismissRequest = { showCustomizeDialog = false },
             title = { Text("Home appearance") },
             text = {
                 Column {
-                    TextButton(onClick = {
-                        showCustomizeDialog = false
-                        pickTarget = Bento.HEADER_FILE
-                        imagePicker.launch(arrayOf("image/*"))
-                    }) { Text("Change header picture") }
-                    TextButton(onClick = {
-                        showCustomizeDialog = false
-                        pickTarget = Bento.BACKGROUND_FILE
-                        imagePicker.launch(arrayOf("image/*"))
-                    }) { Text("Change background picture") }
-                    TextButton(onClick = {
-                        showCustomizeDialog = false
-                        pickTarget = Bento.AVATAR_FILE
-                        imagePicker.launch(arrayOf("image/*"))
-                    }) { Text("Change avatar") }
+                    TextButton(onClick = { pickImage(Bento.HEADER_FILE) }) {
+                        Text("Change header picture")
+                    }
+                    TextButton(onClick = { pickImage(Bento.BACKGROUND_FILE) }) {
+                        Text("Change background picture")
+                    }
+                    TextButton(onClick = { pickImage(Bento.AVATAR_FILE) }) {
+                        Text("Change avatar")
+                    }
                     TextButton(onClick = {
                         listOf(Bento.AVATAR_FILE, Bento.HEADER_FILE, Bento.BACKGROUND_FILE)
                             .forEach { File(context.filesDir, it).delete() }
@@ -270,11 +275,15 @@ fun HomePage(
                         headerVersion++
                         backgroundVersion++
                         showCustomizeDialog = false
-                    }) { Text("Reset to default") }
+                    }) {
+                        Text("Reset to default")
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showCustomizeDialog = false }) { Text(stringResource(android.R.string.ok)) }
+                TextButton(onClick = { showCustomizeDialog = false }) {
+                    Text(stringResource(android.R.string.ok))
+                }
             },
         )
     }
@@ -320,27 +329,13 @@ fun HomePage(
                 ),
                 verticalArrangement = Arrangement.spacedBy(Bento.GridSpacing),
             ) {
-                item {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
                 if (uiState.isCoreDataLoaded) {
                     item {
                         BentoHeroCard(
                             uiState = uiState,
                             avatarBitmap = avatarBitmap,
                             headerBitmap = headerBitmap,
-                            onClickAvatar = {
-                                pickTarget = Bento.AVATAR_FILE
-                                imagePicker.launch(arrayOf("image/*"))
-                            },
+                            onClickAvatar = { pickImage(Bento.AVATAR_FILE) },
                             onClickInstall = {
                                 if (uiState.systemStatus.isLateLoadMode) return@BentoHeroCard
                                 navigator.push(Route.Install(preselectedKernelUri = null))
@@ -388,7 +383,7 @@ private fun BentoTopBar(
                 TopBarIconPill(onClick = onCustomize) {
                     Icon(
                         imageVector = Icons.TwoTone.Image,
-                        contentDescription = "Home appearance",
+                        contentDescription = "Change header picture",
                     )
                 }
                 if (uiState.systemInfo.susfsVersionSupported && uiState.systemStatus.isFullFeatured) {
