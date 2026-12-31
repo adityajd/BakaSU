@@ -72,14 +72,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -100,8 +104,6 @@ import org.bakasu.bakasu.ui.component.KsuIsValid
 import org.bakasu.bakasu.ui.component.SwipeableSnackbarHost
 import org.bakasu.bakasu.ui.component.TopBarIconPill
 import org.bakasu.bakasu.ui.component.rememberLoadingDialog
-import org.bakasu.bakasu.ui.component.settings.SegmentedColumn
-import org.bakasu.bakasu.ui.component.settings.SettingsBaseWidget
 import org.bakasu.bakasu.ui.navigation.LocalNavigator
 import org.bakasu.bakasu.ui.navigation.Route
 import org.bakasu.bakasu.ui.screen.themeSettings.crop.BackgroundCropActivity
@@ -115,7 +117,7 @@ import org.koin.compose.viewmodel.koinViewModel
 /**
  * Clean Kaorios/WaguriSU-style home: big header, hero with kernel-mode badge
  * (GKI / LKM / KPM) and tappable avatar, custom header/background image picker,
- * key-value info cards, and support cards. No warning banners.
+ * frosted tap-to-copy info cards, and unified support/learn-more cards.
  */
 private object Bento {
     val AccentDark = Color(0xFF8BB8F8)
@@ -163,6 +165,14 @@ private object Bento {
     const val HEADER_FILE = "home_header.png"
     const val BACKGROUND_FILE = "home_background.png"
 }
+
+private data class InfoRowItem(
+    val label: String,
+    val value: String,
+    val isMonospace: Boolean = false,
+    val isStacked: Boolean = false,
+    val badgeColor: Color? = null,
+)
 
 @Composable
 private fun rememberHomeImage(context: Context, name: String, version: Int): ImageBitmap? = remember(version, context) {
@@ -213,11 +223,11 @@ private fun bentoCardColors(): Pair<Color, Color> {
     val (keyColor, alphaOverride) = homeThemePrefs(context)
     val dark = isSystemInDarkTheme()
     val base = if (keyColor != null) {
-        lerp(MaterialTheme.colorScheme.surfaceContainer, Color(keyColor), 0.18f)
+        lerp(MaterialTheme.colorScheme.surfaceContainer, Color(keyColor), 0.14f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        if (dark) Color(0xFF141820) else Color(0xFFF6F8FC)
     }
-    val alpha = alphaOverride ?: if (dark) 0.48f else 0.62f
+    val alpha = alphaOverride ?: if (dark) 0.72f else 0.80f
     return Pair(
         base.copy(alpha = alpha),
         if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
@@ -374,6 +384,17 @@ fun HomePage(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        if (isSystemInDarkTheme()) {
+                            Color.Black.copy(alpha = 0.40f)
+                        } else {
+                            Color.White.copy(alpha = 0.30f)
+                        },
+                    ),
             )
         }
 
@@ -728,7 +749,6 @@ private fun BentoHeroCard(
 
 private fun formatManagerVersion(version: Triple<String, Int, Int>): String {
     val (rawName, code, uapi) = version
-    // Untagged fork builds get a raw commit SHA from git describe; show the upstream base tag instead.
     val displayName = if (rawName.matches(Regex("^[0-9a-fA-F]{7,40}$"))) "v1.0.0+" else rawName
     return "$displayName ($code-$uapi)"
 }
@@ -745,35 +765,76 @@ private fun BentoInfoCards(uiState: HomeUiState) {
         else -> stringResource(R.string.seccomp_status_unknown)
     }
 
+    val selinuxColor = if (info.selinuxStatus.equals("Enforcing", ignoreCase = true)) {
+        Color(0xFF22C55E)
+    } else {
+        Color(0xFFF59E0B)
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(Bento.GridSpacing)) {
         BentoInfoCard(
             rows = listOf(
-                stringResource(R.string.home_manager_version) to managerVersion,
-                stringResource(R.string.home_kernel) to info.kernelRelease,
-                stringResource(R.string.home_device_model) to info.deviceModel,
-                "Fingerprint" to Build.FINGERPRINT,
+                InfoRowItem(
+                    label = stringResource(R.string.home_manager_version),
+                    value = managerVersion,
+                    isMonospace = true,
+                ),
+                InfoRowItem(
+                    label = stringResource(R.string.home_device_model),
+                    value = info.deviceModel,
+                ),
+                InfoRowItem(
+                    label = stringResource(R.string.home_kernel),
+                    value = info.kernelRelease,
+                    isMonospace = true,
+                    isStacked = true,
+                ),
+                InfoRowItem(
+                    label = "Fingerprint",
+                    value = Build.FINGERPRINT,
+                    isMonospace = true,
+                    isStacked = true,
+                ),
             ),
         )
         BentoInfoCard(
             rows = listOf(
-                stringResource(R.string.home_selinux_status) to info.selinuxStatus,
-                stringResource(R.string.home_seccomp_status) to seccompDisplay,
+                InfoRowItem(
+                    label = stringResource(R.string.home_selinux_status),
+                    value = info.selinuxStatus,
+                    badgeColor = selinuxColor,
+                ),
+                InfoRowItem(
+                    label = stringResource(R.string.home_seccomp_status),
+                    value = seccompDisplay,
+                    badgeColor = if (info.seccompStatus == 2) Color(0xFF3B82F6) else null,
+                ),
             ),
         )
     }
 }
 
 @Composable
-private fun BentoInfoCard(rows: List<Pair<String, String>>) {
+private fun BentoInfoCard(rows: List<InfoRowItem>) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     val (container, border) = bentoCardColors()
+
+    fun copyValue(label: String, value: String) {
+        clipboard.setText(AnnotatedString(value))
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        Toast.makeText(context, "Copied $label", Toast.LENGTH_SHORT).show()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(Bento.CardShape)
             .background(container)
-            .border(0.5.dp, border, Bento.CardShape),
+            .border(0.75.dp, border, Bento.CardShape),
     ) {
-        rows.forEachIndexed { index, (label, value) ->
+        rows.forEachIndexed { index, item ->
             if (index > 0) {
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -781,31 +842,78 @@ private fun BentoInfoCard(rows: List<Pair<String, String>>) {
                     color = border,
                 )
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-                Text(
-                    text = value,
-                    modifier = Modifier.weight(1f),
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.End,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+
+            if (item.isStacked) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { copyValue(item.label, item.value) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = item.label,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = item.value,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .clickable { copyValue(item.label, item.value) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = item.label,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                    if (item.badgeColor != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(item.badgeColor.copy(alpha = 0.16f))
+                                .border(0.75.dp, item.badgeColor.copy(alpha = 0.45f), CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = item.value,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = item.badgeColor,
+                                maxLines = 1,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = item.value,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(start = 12.dp),
+                            fontSize = 12.5.sp,
+                            fontFamily = if (item.isMonospace) FontFamily.Monospace else FontFamily.Default,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
@@ -830,18 +938,50 @@ fun RebootDropdownItems(
 fun LearnMoreCard(showIcon: Boolean) {
     val uriHandler = LocalUriHandler.current
     val url = stringResource(R.string.home_learn_kernelsu_url)
-    SegmentedColumn(
-        modifier = Modifier.fillMaxWidth(),
-        title = stringResource(R.string.learn_more),
-        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+    val (container, border) = bentoCardColors()
+    val accent = if (isSystemInDarkTheme()) Bento.AccentDark else Bento.AccentLight
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(Bento.CardShape)
+            .background(container)
+            .border(0.75.dp, border, Bento.CardShape)
+            .clickable { uriHandler.openUri(url) }
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            SettingsBaseWidget(
-                icon = Icons.AutoMirrored.TwoTone.MenuBook.takeIf { showIcon },
-                iconPlaceholder = false,
-                title = stringResource(R.string.home_learn_kernelsu),
-                description = stringResource(R.string.home_click_to_learn_kernelsu),
-                onClick = { uriHandler.openUri(url) },
+        if (showIcon) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.TwoTone.MenuBook,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.home_learn_kernelsu),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.home_click_to_learn_kernelsu),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -851,18 +991,63 @@ fun LearnMoreCard(showIcon: Boolean) {
 fun DonateCard(showIcon: Boolean) {
     val uriHandler = LocalUriHandler.current
     val supportUrl = stringResource(R.string.home_support_url)
-    SegmentedColumn(
-        modifier = Modifier.fillMaxWidth(),
-        title = stringResource(R.string.home_support_title),
-        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+    val (container, border) = bentoCardColors()
+    val accent = if (isSystemInDarkTheme()) Bento.AccentDark else Bento.AccentLight
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(Bento.CardShape)
+            .background(container)
+            .border(0.75.dp, border, Bento.CardShape)
+            .clickable { uriHandler.openUri(supportUrl) }
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            SettingsBaseWidget(
-                icon = Icons.TwoTone.VolunteerActivism.takeIf { showIcon },
-                iconPlaceholder = false,
-                title = stringResource(R.string.home_support_title),
-                description = stringResource(R.string.home_support_content),
-                onClick = { uriHandler.openUri(supportUrl) },
+        if (showIcon) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.TwoTone.VolunteerActivism,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.home_support_title),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.home_support_content),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(accent)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+        ) {
+            Text(
+                text = "Donate",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
             )
         }
     }
