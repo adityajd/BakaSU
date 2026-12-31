@@ -228,10 +228,6 @@ fun HomePage(
     ) { uri ->
         if (uri != null && pickTarget.isNotEmpty()) {
             val ok = saveHomeImage(context, uri, pickTarget)
-            if (pickTarget == Bento.HEADER_FILE && ok) {
-                saveHomeImage(context, uri, Bento.BACKGROUND_FILE)
-                backgroundVersion++
-            }
             if (ok) {
                 when (pickTarget) {
                     Bento.AVATAR_FILE -> avatarVersion++
@@ -636,10 +632,17 @@ private fun BentoHeroCard(
     }
 }
 
+private fun formatManagerVersion(version: Triple<String, Int, Int>): String {
+    val (rawName, code, uapi) = version
+    // Untagged fork builds get a raw commit SHA from git describe; show the upstream base tag instead.
+    val displayName = if (rawName.matches(Regex("^[0-9a-fA-F]{7,40}$"))) "v1.0.0+" else rawName
+    return "$displayName ($code-$uapi)"
+}
+
 @Composable
 private fun BentoInfoCards(uiState: HomeUiState) {
     val info = uiState.systemInfo
-    val managerVersion = "${info.managerVersion.first} (${info.managerVersion.second}-${info.managerVersion.third})"
+    val managerVersion = formatManagerVersion(info.managerVersion)
     val seccompDisplay = when (info.seccompStatus) {
         -1 -> stringResource(R.string.seccomp_status_not_supported)
         0 -> stringResource(R.string.seccomp_status_disabled)
