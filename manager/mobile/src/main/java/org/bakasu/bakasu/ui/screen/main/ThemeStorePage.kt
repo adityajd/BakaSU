@@ -1,0 +1,829 @@
+package org.bakasu.bakasu.ui.screen.main
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.twotone.ArrowBack
+import androidx.compose.material.icons.twotone.Palette
+import androidx.compose.material.icons.twotone.Refresh
+import androidx.compose.material.icons.twotone.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+
+private const val THEME_PREFS = "home_theme"
+private const val MAX_PACKAGE_BYTES = 128L * 1024L * 1024L
+private const val MAX_ENTRY_BYTES = 64L * 1024L * 1024L
+private const val MAX_TOTAL_IMAGE_BYTES = 256L * 1024L * 1024L
+private const val TAG_BITS = 128
+private const val SEALED_MEDIA_HEADER = 24
+
+private val MEDIA_KEY = hexKey("13c4b9e823e7bce77af4b5e7add9af20f773cf51c25e968a8ab830f905113b31")
+private val PACKAGE_KEY = hexKey("41dc174e5096b4ee93311cc892b132e21961012b14cf2179540f203ca72ab9c1")
+private val previewCache = HashMap<String, ImageBitmap?>()
+
+private fun hexKey(hex: String): SecretKeySpec = SecretKeySpec(
+    ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() },
+    "AES",
+)
+
+private data class StoreTheme(
+    val id: String,
+    val version: Int,
+    val name: String,
+    val author: String,
+    val description: String,
+    val tags: List<String>,
+    val adaptive: Boolean,
+    val dynamic: Boolean,
+    val size: Long,
+    val sha256: String,
+    val path: String,
+    val previewPath: String,
+    val downloads: Long,
+    val heat: Long,
+    val updatedAt: String,
+)
+
+private data class ParsedTheme(
+    val background: ByteArray?,
+    val header: ByteArray?,
+    val avatar: ByteArray?,
+    val keyColor: Int?,
+    val cardAlpha: Float?,
+)
+
+private object ThemeStoreNet {
+    val SOURCES = listOf(
+        "https://theme.shirkneko.top/" to "Kaorios",
+        "https://themes.neko.shirkneko.top:8443/" to "Kaorios Mirror",
+    )
+
+    val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private val tokens = HashMap<String, Pair<String, Long>>()
+
+    fun accessToken(base: String): String {
+        val now = System.currentTimeMillis() / 1000L
+        synchronized(tokens) {
+            tokens[base]?.let { (token, expires) -> if (expires > now + 60L) return token }
+        }
+        val endpoint = base.trimEnd('/') + "/client/access"
+        val body = "{\"name\":\"SukiSU Android\"}".toRequestBody("application/json".toMediaType())
+        val acquired = runCatching {
+            client.newCall(
+                Request.Builder()
+                    .url(endpoint)
+                    .header("X-Requested-With", "SukiSUThemeAdmin")
+                    .header("Cache-Control", "no-store")
+                    .post(body)
+                    .build(),
+            ).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val payload = JSONObject(response.body?.string().orEmpty())
+                val token = payload.optString("accessToken", "")
+                token.takeIf { it.isNotBlank() }?.let { it to payload.optLong("expiresAt", 0L) }
+            }
+        }.getOrNull()
+        if (acquired != null) synchronized(tokens) { tokens[base] = acquired }
+        return acquired?.first.orEmpty()
+    }
+
+    fun authed(url: String, base: String): Request.Builder {
+        val builder = Request.Builder()
+            .url(url)
+            .header("X-Requested-With", "SukiSUThemeAdmin")
+        accessToken(base).takeIf { it.isNotEmpty() }?.let {
+            builder.header("X-Sukisu-Theme-Token", it)
+        }
+        return builder
+    }
+
+    fun url(base: String, path: String): String? {
+        val clean = path.trim().trimStart('/')
+        if (clean.isEmpty() || clean.contains("..") ||
+            clean.startsWith("http://") || clean.startsWith("https://")
+        ) {
+            return null
+        }
+        return base.trimEnd('/') + "/" + clean
+    }
+
+    fun loadCatalog(base: String): List<StoreTheme> {
+        val url = url(base, "catalog.json") ?: error("Invalid theme store URL")
+        val text = client.newCall(authed(url, base).build()).execute().use { response ->
+            if (!response.isSuccessful) error("Catalog HTTP ${response.code}")
+            response.body?.string() ?: error("Empty catalog")
+        }
+        val root = JSONObject(text)
+        if (root.optBoolean("maintenance", false)) error("Theme store is in maintenance")
+        val array = root.optJSONArray("themes") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { i ->
+            val o = array.optJSONObject(i) ?: return@mapNotNull null
+            val path = o.optString("path", "")
+            if (path.isBlank() || path.contains("..")) return@mapNotNull null
+            val tagsJson = o.optJSONArray("tags")
+            val tags = if (tagsJson != null) {
+                (0 until tagsJson.length()).map { tagsJson.optString(it) }
+            } else {
+                emptyList()
+            }
+            StoreTheme(
+                id = o.optString("id", ""),
+                version = o.optInt("version", 1),
+                name = o.optString("name", "Untitled"),
+                author = o.optString("author", "Unknown"),
+                description = o.optString("description", ""),
+                tags = tags,
+                adaptive = o.optBoolean("adaptive", false),
+                dynamic = o.optBoolean("dynamic", false),
+                size = o.optLong("size", 0L),
+                sha256 = o.optString("sha256", ""),
+                path = path,
+                previewPath = o.optString("previewPath", ""),
+                downloads = o.optLong("downloads", 0L),
+                heat = o.optLong("heat", o.optLong("downloads", 0L)),
+                updatedAt = o.optString("updatedAt", ""),
+            )
+        }
+    }
+
+    fun fetchImage(url: String, base: String): ImageBitmap? {
+        val bytes = client.newCall(authed(url, base).build()).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val raw = response.body?.bytes() ?: return null
+            if (raw.size > MAX_ENTRY_BYTES) return null
+            openSealedMedia(raw) ?: return null
+        }
+        return decodeImage(bytes)
+    }
+
+    fun download(base: String, theme: StoreTheme, onProgress: (Float) -> Unit): File {
+        val url = url(base, theme.path) ?: error("Invalid package path")
+        val file = File.createTempFile("kaorios_theme_", ".sukisu")
+        client.newCall(authed(url, base).build()).execute().use { response ->
+            if (!response.isSuccessful) error("Download HTTP ${response.code}")
+            val body = response.body ?: error("Empty download")
+            val expected = body.contentLength().takeIf { it > 0 } ?: theme.size
+            if (expected > MAX_PACKAGE_BYTES) error("Theme package too large")
+            body.byteStream().use { input ->
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var written = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        written += count
+                        if (written > MAX_PACKAGE_BYTES) error("Theme package too large")
+                        output.write(buffer, 0, count)
+                        if (expected > 0) onProgress((written.toFloat() / expected).coerceIn(0f, 1f))
+                    }
+                    if (theme.size > 0 && written != theme.size) error("Package size mismatch")
+                }
+            }
+        }
+        if (theme.sha256.isNotBlank()) {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val hex = file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }
+            if (!hex.equals(theme.sha256, ignoreCase = true)) {
+                file.delete()
+                error("Package checksum mismatch")
+            }
+        }
+        return file
+    }
+}
+
+private fun openSealedMedia(raw: ByteArray): ByteArray? {
+    if (raw.size < SEALED_MEDIA_HEADER) return raw
+    if (raw[0] != 'S'.code.toByte() || raw[1] != 'K'.code.toByte() ||
+        raw[2] != 'M'.code.toByte() || raw[3] != '1'.code.toByte()
+    ) {
+        return raw
+    }
+    val iv = raw.copyOfRange(4, 16)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, MEDIA_KEY, GCMParameterSpec(TAG_BITS, iv))
+    return runCatching { cipher.doFinal(raw, SEALED_MEDIA_HEADER, raw.size - SEALED_MEDIA_HEADER) }.getOrNull()
+}
+
+private fun decodeImage(bytes: ByteArray): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val target = 720
+    val ratio = maxOf(1, (maxOf(bounds.outWidth, bounds.outHeight) + target - 1) / target)
+    val options = BitmapFactory.Options().apply { inSampleSize = ratio }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+}
+
+private fun readLimited(input: InputStream, maxBytes: Long): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(32 * 1024)
+    var total = 0L
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        total += count
+        if (total > maxBytes) error("Theme entry too large")
+        out.write(buffer, 0, count)
+    }
+    return out.toByteArray()
+}
+
+private fun isThemeImage(name: String): Boolean = when (name) {
+    "background", "card_background", "dynamic_wallpaper", "dynamic_home_card",
+    "background_light", "background_dark", "card_background_light", "card_background_dark",
+    "header", "avatar",
+    -> true
+    else -> false
+}
+
+private fun parseThemePackage(file: File, darkMode: Boolean): ParsedTheme {
+    val raw = file.readBytes()
+    if (raw.size < 16 || raw[0] != 'S'.code.toByte() || raw[1] != 'K'.code.toByte() ||
+        raw[2] != 'T'.code.toByte() || raw[3] != 'H'.code.toByte()
+    ) {
+        error("Unsupported theme package header")
+    }
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, PACKAGE_KEY, GCMParameterSpec(TAG_BITS, raw.copyOfRange(4, 16)))
+    val plain = cipher.doFinal(raw, 16, raw.size - 16)
+
+    var meta: JSONObject? = null
+    var background: ByteArray? = null
+    var header: ByteArray? = null
+    var avatar: ByteArray? = null
+    var lightBg: ByteArray? = null
+    var darkBg: ByteArray? = null
+    var cardBg: ByteArray? = null
+    var totalImages = 0L
+
+    ZipInputStream(ByteArrayInputStream(plain)).use { zip ->
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            if (entry.name == "theme.json") {
+                meta = JSONObject(readLimited(zip, 64 * 1024).toString(Charsets.UTF_8))
+            } else if (isThemeImage(entry.name)) {
+                val bytes = readLimited(zip, MAX_ENTRY_BYTES)
+                totalImages += bytes.size
+                if (totalImages > MAX_TOTAL_IMAGE_BYTES) error("Theme images too large")
+                when (entry.name) {
+                    "background", "dynamic_wallpaper" -> background = background ?: bytes
+                    "dynamic_home_card", "card_background" -> cardBg = cardBg ?: bytes
+                    "background_light" -> lightBg = bytes
+                    "background_dark" -> darkBg = bytes
+                    "header" -> header = bytes
+                    "avatar" -> avatar = bytes
+                }
+            }
+            zip.closeEntry()
+        }
+    }
+
+    val json = meta ?: error("theme.json is missing")
+    val variant = if (json.optBoolean("adaptive", false)) {
+        json.optJSONObject(if (darkMode) "dark" else "light")
+    } else {
+        json
+    }
+    val chosenBg = when {
+        json.optBoolean("adaptive", false) && darkMode -> darkBg ?: lightBg
+        json.optBoolean("adaptive", false) -> lightBg ?: darkBg
+        else -> background
+    }
+    val keyColor = variant?.optInt("keyColor", -1)?.takeIf { it >= 0 }
+        ?: json.optInt("keyColor", -1).takeIf { it >= 0 }
+    val alphaPercent = variant?.optInt("cardBackgroundAlphaPercent", -1)?.takeIf { it in 1..100 }
+        ?: json.optInt("cardBackgroundAlphaPercent", -1).takeIf { it in 1..100 }
+    val finalBg = chosenBg ?: background ?: cardBg
+    return ParsedTheme(
+        background = finalBg,
+        header = header ?: finalBg,
+        avatar = avatar,
+        keyColor = keyColor,
+        cardAlpha = alphaPercent?.let { it / 100f },
+    )
+}
+
+private fun applyTheme(context: Context, parsed: ParsedTheme) {
+    if (parsed.background != null) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(parsed.background, 0, parsed.background.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("Invalid background image")
+        File(context.filesDir, "home_background.png").writeBytes(parsed.background)
+    }
+    parsed.header?.let { File(context.filesDir, "home_header.png").writeBytes(it) }
+    parsed.avatar?.let { File(context.filesDir, "home_avatar.png").writeBytes(it) }
+    context.getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE).edit().apply {
+        if (parsed.keyColor != null) putInt("key_color", parsed.keyColor) else remove("key_color")
+        if (parsed.cardAlpha != null) putFloat("card_alpha", parsed.cardAlpha) else remove("card_alpha")
+        apply()
+    }
+}
+
+private fun resetTheme(context: Context) {
+    listOf("home_header.png", "home_background.png").forEach {
+        File(context.filesDir, it).delete()
+    }
+    context.getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB")
+    var value = bytes.toDouble()
+    var index = 0
+    while (value >= 1024.0 && index < units.lastIndex) {
+        value /= 1024.0
+        index++
+    }
+    return if (index == 0) {
+        "$bytes B"
+    } else {
+        String.format(Locale.ROOT, "%.1f %s", value, units[index])
+    }
+}
+
+@Composable
+private fun rememberPreview(base: String, path: String): ImageBitmap? {
+    val key = base + path
+    var bitmap by remember(key) {
+        mutableStateOf(synchronized(previewCache) { previewCache[key] })
+    }
+    LaunchedEffect(key) {
+        if (path.isBlank() || bitmap != null) return@LaunchedEffect
+        val url = ThemeStoreNet.url(base, path) ?: return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { ThemeStoreNet.fetchImage(url, base) }.getOrNull()
+        }
+        synchronized(previewCache) {
+            if (previewCache.size > 80) previewCache.clear()
+            previewCache[key] = loaded
+        }
+        bitmap = loaded
+    }
+    return bitmap
+}
+
+@Composable
+fun ThemeStoreOverlay(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val darkMode = isSystemInDarkTheme()
+    val prefs = remember { context.getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE) }
+    var base by remember { mutableStateOf(prefs.getString("store_base", ThemeStoreNet.SOURCES.first().first) ?: ThemeStoreNet.SOURCES.first().first) }
+    var themes by remember { mutableStateOf<List<StoreTheme>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableIntStateOf(0) }
+    var tag by remember { mutableStateOf("All") }
+    var selected by remember { mutableStateOf<StoreTheme?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var showSources by remember { mutableStateOf(false) }
+
+    fun reload() {
+        loading = true
+        error = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { ThemeStoreNet.loadCatalog(base) }
+            }
+            result.onSuccess {
+                themes = it
+                loading = false
+            }.onFailure {
+                error = it.message ?: "Failed to load catalog"
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(base) { reload() }
+
+    val filtered = remember(themes, query, sort, tag) {
+        val q = query.trim().lowercase(Locale.ROOT)
+        val list = themes.filter { theme ->
+            val tagMatch = when (tag) {
+                "All" -> true
+                "Adaptive" -> theme.adaptive
+                "Dynamic" -> theme.dynamic
+                else -> theme.tags.any { it.equals(tag, ignoreCase = true) } ||
+                    theme.name.contains(tag, ignoreCase = true)
+            }
+            val searchMatch = q.isEmpty() || theme.name.lowercase(Locale.ROOT).contains(q) ||
+                theme.author.lowercase(Locale.ROOT).contains(q) ||
+                theme.tags.any { it.lowercase(Locale.ROOT).contains(q) }
+            tagMatch && searchMatch
+        }
+        when (sort) {
+            1 -> list.sortedByDescending { it.downloads }
+            2 -> list.sortedByDescending { it.updatedAt }
+            3 -> list.sortedBy { it.name.lowercase(Locale.ROOT) }
+            else -> list.sortedByDescending { it.heat }
+        }
+    }
+
+    fun install(theme: StoreTheme, dark: Boolean) {
+        busy = true
+        progress = 0f
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = ThemeStoreNet.download(base, theme) { p ->
+                        scope.launch { progress = p }
+                    }
+                    try {
+                        val parsed = parseThemePackage(file, dark)
+                        applyTheme(context, parsed)
+                    } finally {
+                        file.delete()
+                    }
+                }
+            }
+            busy = false
+            result.onSuccess {
+                Toast.makeText(context, "Applied: ${theme.name}", Toast.LENGTH_SHORT).show()
+                selected = null
+                onDismiss()
+            }.onFailure {
+                Toast.makeText(context, it.message ?: "Failed to apply theme", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.AutoMirrored.TwoTone.ArrowBack, contentDescription = "Back")
+                }
+                Text(
+                    text = "Theme Store",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { showSources = true }) {
+                    Icon(Icons.TwoTone.Palette, contentDescription = "Sources")
+                }
+                IconButton(onClick = { reload() }) {
+                    Icon(Icons.TwoTone.Refresh, contentDescription = "Refresh")
+                }
+            }
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search themes, authors, tags...") },
+                leadingIcon = { Icon(Icons.TwoTone.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) {
+                items(listOf("Popular", "Downloads", "Newest", "Name")) { item ->
+                    FilterChip(
+                        selected = sort == listOf("Popular", "Downloads", "Newest", "Name").indexOf(item),
+                        onClick = { sort = listOf("Popular", "Downloads", "Newest", "Name").indexOf(item) },
+                        label = { Text(item) },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) {
+                items(listOf("All", "Adaptive", "Dynamic", "cute", "anime", "light", "dark")) { item ->
+                    FilterChip(
+                        selected = tag == item,
+                        onClick = { tag = item },
+                        label = { Text(item) },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            when {
+                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+
+                error != null -> Column(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(text = error ?: "", textAlign = TextAlign.Center)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TextButton(onClick = { reload() }) { Text("Retry") }
+                    TextButton(onClick = {
+                        resetTheme(context)
+                        Toast.makeText(context, "Theme reset", Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    }) {
+                        Text("Reset applied theme")
+                    }
+                }
+
+                filtered.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No themes found")
+                }
+
+                else -> LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(
+                        horizontal = 16.dp,
+                        vertical = 4.dp,
+                    ),
+                ) {
+                    items(filtered.chunked(2)) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { theme ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    ThemeCard(theme = theme, base = base, onClick = { selected = theme })
+                                }
+                            }
+                            if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            TextButton(onClick = {
+                                resetTheme(context)
+                                Toast.makeText(context, "Theme reset", Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            }) {
+                                Text("Reset applied theme")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        selected?.let { theme ->
+            AlertDialog(
+                onDismissRequest = { if (!busy) selected = null },
+                title = { Text(theme.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                text = {
+                    Column {
+                        val preview = rememberPreview(base, theme.previewPath)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF10214A), Color(0xFF28559A)),
+                                    ),
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .clip(RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (preview != null) {
+                                Image(
+                                    bitmap = preview,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text("by ${theme.author} · v${theme.version}", fontSize = 12.sp)
+                        Text(
+                            text = "${formatBytes(theme.size)} · ${theme.downloads} downloads" +
+                                if (theme.adaptive) " · Adaptive" else "",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (theme.description.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(theme.description, fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (busy) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text("${(progress * 100).toInt()}%", fontSize = 11.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !busy, onClick = { install(theme, darkMode) }) {
+                        Text("Download & Apply")
+                    }
+                },
+                dismissButton = {
+                    TextButton(enabled = !busy, onClick = { selected = null }) { Text("Close") }
+                },
+            )
+        }
+
+        if (showSources) {
+            AlertDialog(
+                onDismissRequest = { showSources = false },
+                title = { Text("Theme source") },
+                text = {
+                    Column {
+                        ThemeStoreNet.SOURCES.forEach { (url, label) ->
+                            TextButton(onClick = {
+                                base = url
+                                prefs.edit().putString("store_base", url).apply()
+                                showSources = false
+                            }) {
+                                Text(if (url == base) "$label (active)" else label)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSources = false }) { Text("Close") }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeCard(
+    theme: StoreTheme,
+    base: String,
+    onClick: () -> Unit,
+) {
+    val preview = rememberPreview(base, theme.previewPath)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(152.dp)
+                    .background(Brush.linearGradient(listOf(Color(0xFF10214A), Color(0xFF28559A)))),
+            ) {
+                if (preview != null) {
+                    Image(
+                        bitmap = preview,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (theme.adaptive) {
+                    Text(
+                        text = "Adaptive",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                            .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                Text(
+                    text = formatBytes(theme.size),
+                    fontSize = 10.sp,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Text(
+                    text = theme.name,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${theme.author} · ${theme.downloads}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

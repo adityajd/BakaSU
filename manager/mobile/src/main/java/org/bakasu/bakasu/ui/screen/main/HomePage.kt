@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.twotone.MenuBook
 import androidx.compose.material.icons.twotone.Image
+import androidx.compose.material.icons.twotone.Palette
 import androidx.compose.material.icons.twotone.PowerSettingsNew
 import androidx.compose.material.icons.twotone.Tune
 import androidx.compose.material.icons.twotone.VolunteerActivism
@@ -71,6 +72,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -198,11 +200,26 @@ private fun createHeaderCropUris(context: Context, sourceUri: Uri): Pair<Uri, Ur
         FileProvider.getUriForFile(context, authority, output)
 }
 
+private fun homeThemePrefs(context: Context): Pair<Int?, Float?> {
+    val prefs = context.getSharedPreferences("home_theme", Context.MODE_PRIVATE)
+    val color = prefs.getInt("key_color", -1).takeIf { it >= 0 }
+    val alpha = prefs.getFloat("card_alpha", -1f).takeIf { it >= 0f }
+    return color to alpha
+}
+
 @Composable
 private fun bentoCardColors(): Pair<Color, Color> {
+    val context = LocalContext.current
+    val (keyColor, alphaOverride) = homeThemePrefs(context)
     val dark = isSystemInDarkTheme()
+    val base = if (keyColor != null) {
+        lerp(MaterialTheme.colorScheme.surfaceContainer, Color(keyColor), 0.18f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val alpha = alphaOverride ?: if (dark) 0.48f else 0.62f
     return Pair(
-        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (dark) 0.48f else 0.62f),
+        base.copy(alpha = alpha),
         if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
     )
 }
@@ -241,6 +258,7 @@ fun HomePage(
     var backgroundVersion by remember { mutableStateOf(0) }
     var pickTarget by remember { mutableStateOf("") }
     var showCustomizeDialog by remember { mutableStateOf(false) }
+    var showThemeStore by remember { mutableStateOf(false) }
     var cropHeader by remember { mutableStateOf(true) }
 
     val avatarBitmap = rememberHomeImage(context, Bento.AVATAR_FILE, avatarVersion)
@@ -364,6 +382,7 @@ fun HomePage(
                 BentoTopBar(
                     uiState = uiState,
                     onReboot = { viewModel.dispatch(HomeUiAction.Reboot(it)) },
+                    onThemeStore = { showThemeStore = true },
                     onCustomize = { showCustomizeDialog = true },
                     scrollBehavior = scrollBehavior,
                 )
@@ -419,6 +438,10 @@ fun HomePage(
                 }
             }
         }
+
+        if (showThemeStore) {
+            ThemeStoreOverlay(onDismiss = { showThemeStore = false })
+        }
     }
 }
 
@@ -427,6 +450,7 @@ fun HomePage(
 private fun BentoTopBar(
     uiState: HomeUiState,
     onReboot: (String) -> Unit,
+    onThemeStore: () -> Unit,
     onCustomize: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
@@ -441,6 +465,12 @@ private fun BentoTopBar(
         },
         actions = {
             if (uiState.isCoreDataLoaded) {
+                TopBarIconPill(onClick = onThemeStore) {
+                    Icon(
+                        imageVector = Icons.TwoTone.Palette,
+                        contentDescription = "Theme Store",
+                    )
+                }
                 TopBarIconPill(onClick = onCustomize) {
                     Icon(
                         imageVector = Icons.TwoTone.Image,
