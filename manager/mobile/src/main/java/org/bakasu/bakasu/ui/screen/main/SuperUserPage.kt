@@ -1,12 +1,15 @@
 package org.bakasu.bakasu.ui.screen.main
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -92,9 +95,7 @@ import org.bakasu.bakasu.ui.screen.LabelText
 import org.bakasu.bakasu.ui.theme.blurSource
 import org.bakasu.bakasu.ui.util.LocalPagerPage
 import org.bakasu.bakasu.ui.util.LocalPagerState
-import org.bakasu.bakasu.ui.util.LocalSelectedPage
 import org.bakasu.bakasu.ui.util.LocalSnackbarHost
-import org.bakasu.bakasu.ui.util.adaptiveScaffoldWindowInsets
 import org.bakasu.bakasu.ui.util.showReplacingSnackbar
 import org.bakasu.bakasu.ui.viewmodel.SortType
 import org.bakasu.bakasu.ui.viewmodel.SuperUserUiAction
@@ -102,6 +103,29 @@ import org.bakasu.bakasu.ui.viewmodel.SuperUserUiEvent
 import org.bakasu.bakasu.ui.viewmodel.SuperUserUiState
 import org.bakasu.bakasu.ui.viewmodel.SuperUserViewModel
 import org.koin.compose.viewmodel.koinViewModel
+
+/**
+ * Resolve the same explorer that Backup Allowlist opens (ACTION_CREATE_DOCUMENT),
+ * then pin ACTION_OPEN_DOCUMENT to that package. Some ROMs route OPEN_DOCUMENT to
+ * a different file browser whose storage roots are empty.
+ */
+private class RestoreAllowlistContract : ActivityResultContract<Unit, Uri?>() {
+    override fun createIntent(context: Context, input: Unit): Intent {
+        val backupIntent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream"
+        }
+        val backupPackage = backupIntent.resolveActivityInfo(context.packageManager, 0)?.packageName
+        return Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            if (!backupPackage.isNullOrBlank()) setPackage(backupPackage)
+        }
+    }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+        if (resultCode == Activity.RESULT_OK) intent?.data else null
+}
 
 private data class SuperUserMenuItem(
     val checked: Boolean = false,
@@ -168,7 +192,7 @@ fun SuperUserPage(bottomPadding: Dp) {
         }
     }
     val restoreLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+        contract = RestoreAllowlistContract(),
     ) { uri ->
         if (uri != null) {
             scope.launch {
@@ -235,7 +259,7 @@ fun SuperUserPage(bottomPadding: Dp) {
                                     backupLauncher.launch(createAllowlistBackupFileName())
                                 },
                                 onRestoreAllowlist = {
-                                    restoreLauncher.launch(arrayOf("application/octet-stream"))
+                                    restoreLauncher.launch(Unit)
                                 },
                             )
                         }
@@ -316,7 +340,7 @@ private fun createAllowlistBackupFileName(): String {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SuperUserContent(
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
     topBarHeight: Dp,
     viewModel: SuperUserViewModel,
     uiState: SuperUserUiState,
@@ -380,7 +404,6 @@ private fun SuperUserContent(
                     .padding(top = topBarHeight)
                     .align(Alignment.TopCenter),
                 state = pullRefreshState,
-                isRefreshing = uiState.isRefreshing,
             )
         },
     ) {
@@ -511,7 +534,7 @@ private fun SuperUserDropdown(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AppGroupItem(
     appGroup: InstalledAppGroup,
