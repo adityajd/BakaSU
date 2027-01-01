@@ -45,7 +45,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [ 'java-kotlin' ]
+        # codeql-action v4 Kotlin tracing rejects Kotlin >= 2.4.30; this repo pins 2.5.0.
+        language: [ 'java' ]
     defaults:
       run:
         working-directory: ./manager
