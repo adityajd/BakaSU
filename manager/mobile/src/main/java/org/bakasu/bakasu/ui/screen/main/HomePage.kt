@@ -135,6 +135,7 @@ private object Bento {
     val AvatarShape = RoundedCornerShape(16.dp)
 
     val HeroTitleBrush = Brush.linearGradient(listOf(Color.White, IceTint))
+    val GlassTitleBrush = Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF334155)))
     val HeroBorderBrush = Brush.verticalGradient(
         listOf(Color.White.copy(alpha = 0.25f), AccentLight.copy(alpha = 0.20f)),
     )
@@ -142,6 +143,11 @@ private object Bento {
         0.0f to Color.Black.copy(alpha = 0.20f),
         0.45f to Color.Black.copy(alpha = 0.26f),
         1.0f to Color.Black.copy(alpha = 0.56f),
+    )
+    val GlassScrimBrush = Brush.verticalGradient(
+        0.0f to Color.White.copy(alpha = 0.10f),
+        0.55f to Color.Black.copy(alpha = 0.08f),
+        1.0f to Color.Black.copy(alpha = 0.32f),
     )
     val HeroBaseBrush = Brush.linearGradient(
         colors = listOf(
@@ -298,6 +304,10 @@ fun HomePage(
     val avatarBitmap = rememberHomeImage(context, Bento.AVATAR_FILE, avatarVersion, themeVersion)
     val headerBitmap = rememberHomeImage(context, Bento.HEADER_FILE, headerVersion, themeVersion)
     val backgroundBitmap = rememberHomeImage(context, Bento.BACKGROUND_FILE, backgroundVersion, themeVersion)
+    val glassHeader = remember(themeVersion) {
+        context.getSharedPreferences("home_theme", Context.MODE_PRIVATE)
+            .getBoolean("header_glass", false)
+    }
 
     val cropLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -458,6 +468,7 @@ fun HomePage(
                             uiState = uiState,
                             avatarBitmap = avatarBitmap,
                             headerBitmap = headerBitmap,
+                            glassHeader = glassHeader,
                             onClickAvatar = { pickImage(Bento.AVATAR_FILE) },
                             onClickInstall = {
                                 if (uiState.systemStatus.isLateLoadMode) return@BentoHeroCard
@@ -624,6 +635,7 @@ private fun BentoHeroCard(
     uiState: HomeUiState,
     avatarBitmap: ImageBitmap?,
     headerBitmap: ImageBitmap?,
+    glassHeader: Boolean,
     onClickAvatar: () -> Unit,
     onClickInstall: () -> Unit,
     onClickJailbreak: () -> Unit,
@@ -650,6 +662,8 @@ private fun BentoHeroCard(
     val isEnforcing = selinuxText.equals("Enforcing", ignoreCase = true)
     val selinuxColor = if (isEnforcing) Color(0xFF4ADE80) else Color(0xFFF5B041)
     val metaLine = "SELinux: $selinuxText"
+    val glassTitleShadow = Shadow(Color.White.copy(alpha = 0.55f), Offset(0f, 1f), 6f)
+    val heroTitleShadow = Shadow(Bento.BadgeBg.copy(alpha = 0.55f), Offset(0f, 2f), 10f)
 
     Column(verticalArrangement = Arrangement.spacedBy(Bento.GridSpacing)) {
         Box(
@@ -662,9 +676,11 @@ private fun BentoHeroCard(
                     onClick = onClickInstall,
                 ),
         ) {
-            Box(Modifier.matchParentSize().background(Bento.HeroBaseBrush))
-            Box(Modifier.matchParentSize().background(Bento.HeroGlowTopBrush))
-            Box(Modifier.matchParentSize().background(Bento.HeroGlowBottomBrush))
+            if (!glassHeader) {
+                Box(Modifier.matchParentSize().background(Bento.HeroBaseBrush))
+                Box(Modifier.matchParentSize().background(Bento.HeroGlowTopBrush))
+                Box(Modifier.matchParentSize().background(Bento.HeroGlowBottomBrush))
+            }
             if (headerBitmap != null) {
                 Image(
                     bitmap = headerBitmap,
@@ -673,7 +689,11 @@ private fun BentoHeroCard(
                     modifier = Modifier.matchParentSize(),
                 )
             }
-            Box(Modifier.matchParentSize().background(Bento.HeroScrimBrush))
+            Box(
+                Modifier.matchParentSize().background(
+                    if (glassHeader) Bento.GlassScrimBrush else Bento.HeroScrimBrush,
+                ),
+            )
             if (!working) {
                 Box(
                     Modifier.matchParentSize().border(
@@ -758,11 +778,11 @@ private fun BentoHeroCard(
                     text = bigTitle,
                     modifier = Modifier.padding(top = 12.dp, bottom = 10.dp),
                     style = TextStyle(
-                        brush = Bento.HeroTitleBrush,
+                        brush = if (glassHeader) Bento.GlassTitleBrush else Bento.HeroTitleBrush,
                         fontSize = 36.sp,
                         lineHeight = 40.sp,
                         fontWeight = FontWeight.Bold,
-                        shadow = Shadow(Bento.BadgeBg.copy(alpha = 0.55f), Offset(0f, 2f), 10f),
+                        shadow = if (glassHeader) glassTitleShadow else heroTitleShadow,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
