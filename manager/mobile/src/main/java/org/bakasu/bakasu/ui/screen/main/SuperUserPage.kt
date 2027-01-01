@@ -123,8 +123,7 @@ private class RestoreAllowlistContract : ActivityResultContract<Unit, Uri?>() {
         }
     }
 
-    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
-        if (resultCode == Activity.RESULT_OK) intent?.data else null
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? = if (resultCode == Activity.RESULT_OK) intent?.data else null
 }
 
 private data class SuperUserMenuItem(
@@ -340,7 +339,7 @@ private fun createAllowlistBackupFileName(): String {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SuperUserContent(
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     topBarHeight: Dp,
     viewModel: SuperUserViewModel,
     uiState: SuperUserUiState,
