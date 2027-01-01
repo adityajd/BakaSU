@@ -165,9 +165,13 @@ class SuperUserRepository(
                 }
             when (status) {
                 null -> AllowlistOperationResult.Failed()
+
                 AllowlistRestoreResult.Success -> AllowlistOperationResult.Success
+
                 AllowlistRestoreResult.InvalidFile -> AllowlistOperationResult.InvalidFile
+
                 AllowlistRestoreResult.UnsupportedVersion -> AllowlistOperationResult.UnsupportedVersion
+
                 is AllowlistRestoreResult.ProfileUpdateFailed ->
                     AllowlistOperationResult.ProfileUpdateFailed(status.uid)
 
