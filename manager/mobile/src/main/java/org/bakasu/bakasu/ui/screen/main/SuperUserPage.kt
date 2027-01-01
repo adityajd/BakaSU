@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -404,6 +404,7 @@ private fun SuperUserContent(
                     .padding(top = topBarHeight)
                     .align(Alignment.TopCenter),
                 state = pullRefreshState,
+                isRefreshing = uiState.isRefreshing,
             )
         },
     ) {
