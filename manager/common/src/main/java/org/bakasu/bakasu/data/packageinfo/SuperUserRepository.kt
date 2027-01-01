@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.system.Os
 import android.util.Log
 import androidx.core.net.toUri
 import com.topjohnwu.superuser.io.SuFile
@@ -93,7 +94,6 @@ class SuperUserRepository(
                         shouldUmount = profile.shouldUmount,
                     )
                 }
-                // WebView Zygote is a single system UID, not a per-user package.
                 val webviewProfile = profileRepository.getProfileSnapshot(
                     WEBVIEW_ZYGOTE_PROFILE_KEY,
                     WEBVIEW_ZYGOTE_UID,
@@ -155,15 +155,18 @@ class SuperUserRepository(
     suspend fun restoreAllowlist(uri: String): AllowlistOperationResult = withContext(Dispatchers.IO) {
         try {
             val status = application.contentResolver.openFileDescriptor(uri.toUri(), "r")
-                ?.use { profileRepository.restoreAllowlist(it.fd) }
-                ?: return@withContext AllowlistOperationResult.InvalidFile
+                ?.use { descriptor ->
+                    // SAF/DocumentsUI can hand back a descriptor whose position is not at
+                    // zero after a previous write or metadata read; the native parser uses
+                    // plain read() and would reject the magic on a non-zero offset.
+                    Os.lseek(descriptor.fileDescriptor, 0L, Os.SEEK_SET)
+                    profileRepository.restoreAllowlist(descriptor.fd)
+                }
             when (status) {
+                null -> AllowlistOperationResult.Failed()
                 AllowlistRestoreResult.Success -> AllowlistOperationResult.Success
-
                 AllowlistRestoreResult.InvalidFile -> AllowlistOperationResult.InvalidFile
-
                 AllowlistRestoreResult.UnsupportedVersion -> AllowlistOperationResult.UnsupportedVersion
-
                 is AllowlistRestoreResult.ProfileUpdateFailed ->
                     AllowlistOperationResult.ProfileUpdateFailed(status.uid)
 
