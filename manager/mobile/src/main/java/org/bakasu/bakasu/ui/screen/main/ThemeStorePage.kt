@@ -85,6 +85,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.bakasu.bakasu.data.AppSettingsRepository
 import org.bakasu.bakasu.ui.theme.CardConfig
 import org.bakasu.bakasu.ui.theme.ThemeConfig
+import org.json.JSONArray
 import org.json.JSONObject
 import org.koin.compose.koinInject
 
@@ -248,9 +249,8 @@ private object ThemeStoreNet {
         return decodeImage(bytes)
     }
 
-    fun download(base: String, theme: StoreTheme, onProgress: (Float) -> Unit): File {
+    fun downloadTo(file: File, base: String, theme: StoreTheme, onProgress: (Float) -> Unit) {
         val url = url(base, theme.path) ?: error("Invalid package path")
-        val file = File.createTempFile("kaorios_theme_", ".sukisu")
         client.newCall(authed(url, base).build()).execute().use { response ->
             if (!response.isSuccessful) error("Download HTTP ${response.code}")
             val body = response.body ?: error("Empty download")
@@ -288,7 +288,144 @@ private object ThemeStoreNet {
                 error("Package checksum mismatch")
             }
         }
-        return file
+    }
+}
+
+private object ThemeCache {
+    private const val MAX_CACHED_PACKAGES = 30L
+    private const val MAX_CACHE_BYTES = 256L * 1024L * 1024L
+
+    private fun dir(context: Context): File = File(context.filesDir, "theme_store/downloads")
+        .apply { mkdirs() }
+
+    private fun indexFile(context: Context): File = File(context.filesDir, "theme_store/downloads.json")
+
+    private fun safeId(id: String): String = id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+        .take(64)
+        .ifBlank { "theme" }
+
+    fun packageFile(context: Context, id: String, version: Int): File =
+        File(dir(context), "${safeId(id)}-v$version.sukisu")
+
+    private fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun isVerified(file: File, theme: StoreTheme): Boolean {
+        if (!file.isFile) return false
+        if (theme.size > 0 && file.length() != theme.size) return false
+        if (theme.sha256.isNotBlank() && !sha256Of(file).equals(theme.sha256, ignoreCase = true)) {
+            return false
+        }
+        return true
+    }
+
+    fun record(context: Context, theme: StoreTheme) {
+        val file = indexFile(context)
+        val items = loadEntries(context).toMutableList()
+        items.removeAll { it.optString("id") == theme.id && it.optInt("version") == theme.version }
+        items.add(0, JSONObject().apply {
+            put("id", theme.id)
+            put("version", theme.version)
+            put("name", theme.name)
+            put("author", theme.author)
+            put("description", theme.description)
+            put("tags", JSONArray(theme.tags))
+            put("adaptive", theme.adaptive)
+            put("dynamic", theme.dynamic)
+            put("size", theme.size)
+            put("sha256", theme.sha256)
+            put("path", theme.path)
+            put("previewPath", theme.previewPath)
+            put("screenshotPaths", JSONArray(theme.screenshotPaths))
+            put("downloads", theme.downloads)
+            put("updatedAt", theme.updatedAt)
+        })
+        val trimmed = items.take(MAX_CACHED_PACKAGES.toInt())
+        file.parentFile?.mkdirs()
+        file.writeText(JSONArray(trimmed).toString())
+        prune(context, trimmed)
+    }
+
+    fun loadEntries(context: Context): List<JSONObject> {
+        val file = indexFile(context)
+        if (!file.isFile) return emptyList()
+        return runCatching {
+            val array = JSONArray(file.readText())
+            (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+        }.getOrDefault(emptyList())
+    }
+
+    fun loadThemes(context: Context): List<StoreTheme> = loadEntries(context).mapNotNull { o ->
+        val id = o.optString("id", "")
+        val version = o.optInt("version", 1)
+        if (id.isBlank() || !packageFile(context, id, version).isFile) return@mapNotNull null
+        val tagsJson = o.optJSONArray("tags")
+        val shotsJson = o.optJSONArray("screenshotPaths")
+        StoreTheme(
+            id = id,
+            version = version,
+            name = o.optString("name", "Untitled"),
+            author = o.optString("author", "Unknown"),
+            description = o.optString("description", ""),
+            tags = if (tagsJson != null) (0 until tagsJson.length()).map { tagsJson.optString(it) } else emptyList(),
+            adaptive = o.optBoolean("adaptive", false),
+            dynamic = o.optBoolean("dynamic", false),
+            size = o.optLong("size", 0L),
+            sha256 = o.optString("sha256", ""),
+            path = o.optString("path", ""),
+            previewPath = o.optString("previewPath", ""),
+            screenshotPaths = if (shotsJson != null) (0 until shotsJson.length()).map { shotsJson.optString(it) } else emptyList(),
+            downloads = o.optLong("downloads", 0L),
+            heat = o.optLong("heat", 0L),
+            updatedAt = o.optString("updatedAt", ""),
+        )
+    }
+
+    private fun prune(context: Context, keep: List<JSONObject>) {
+        val keepNames = keep.map { packageFile(context, it.optString("id"), it.optInt("version")).name }.toSet()
+        var total = dir(context).listFiles()?.sumOf { it.length() } ?: 0L
+        dir(context).listFiles()?.forEach { file ->
+            if (file.name !in keepNames || total > MAX_CACHE_BYTES) {
+                total -= file.length()
+                file.delete()
+            }
+        }
+    }
+
+    fun getOrDownload(
+        context: Context,
+        base: String,
+        theme: StoreTheme,
+        onProgress: (Float) -> Unit,
+    ): File {
+        val finalFile = packageFile(context, theme.id, theme.version)
+        if (isVerified(finalFile, theme)) {
+            onProgress(1f)
+            return finalFile
+        }
+        val part = File(dir(context), "${finalFile.name}.part")
+        ThemeStoreNet.downloadTo(part, base, theme, onProgress)
+        if (!isVerified(part, theme)) {
+            part.delete()
+            error("Package checksum mismatch")
+        }
+        if (finalFile.exists() && !finalFile.delete()) error("Cannot replace cached package")
+        if (!part.renameTo(finalFile)) {
+            part.copyTo(finalFile, overwrite = true)
+            part.delete()
+        }
+        record(context, theme)
+        return finalFile
     }
 }
 
@@ -458,8 +595,9 @@ private fun applyTheme(
         cardConfig.save()
     }
     val headerFile = File(context.filesDir, "home_header.png")
-    if (parsed.header != null) {
-        headerFile.writeBytes(parsed.header)
+    val headerBytes = parsed.header ?: makeGlassHeader(parsed.keyColor)
+    if (headerBytes != null) {
+        headerFile.writeBytes(headerBytes)
     } else {
         headerFile.delete()
     }
@@ -467,8 +605,39 @@ private fun applyTheme(
     context.getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE).edit().apply {
         if (parsed.keyColor != null) putInt("key_color", parsed.keyColor) else remove("key_color")
         if (parsed.cardAlpha != null) putFloat("card_alpha", parsed.cardAlpha) else remove("card_alpha")
+        putBoolean("header_glass", parsed.header == null)
         apply()
     }
+}
+
+/**
+ * Themes without card_background / dynamic_home_card still get a header that
+ * follows their palette: a translucent tinted glass PNG that lets the active
+ * app background show through, never a copy of the wallpaper.
+ */
+private fun makeGlassHeader(keyColor: Int?): ByteArray? {
+    val width = 720
+    val height = 420
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val tint = keyColor ?: 0xFFD7ECF4.toInt()
+    val red = android.graphics.Color.red(tint)
+    val green = android.graphics.Color.green(tint)
+    val blue = android.graphics.Color.blue(tint)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.LinearGradient(
+            0f, 0f, width.toFloat(), height.toFloat(),
+            intArrayOf(
+                android.graphics.Color.argb(120, red, green, blue),
+                android.graphics.Color.argb(28, red, green, blue),
+            ),
+            floatArrayOf(0f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+    }
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+    val out = java.io.ByteArrayOutputStream()
+    return if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) out.toByteArray() else null
 }
 
 private fun clearBuiltInBackground(context: Context) {
@@ -553,6 +722,8 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var showSources by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
+    var cachedThemes by remember { mutableStateOf(ThemeCache.loadThemes(context)) }
     var fullPreviewPaths by remember { mutableStateOf<List<String>>(emptyList()) }
     var fullPreviewIndex by remember { mutableIntStateOf(0) }
 
@@ -592,9 +763,10 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
 
     LaunchedEffect(base) { reload() }
 
-    val filtered = remember(themes, query, sort, tag) {
+    val filtered = remember(themes, cachedThemes, query, sort, tag, showDownloads) {
         val q = query.trim().lowercase(Locale.ROOT)
-        val list = themes.filter { theme ->
+        val source = if (showDownloads) cachedThemes else themes
+        val list = source.filter { theme ->
             val tagMatch = when (tag) {
                 "All" -> true
 
@@ -624,19 +796,16 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val file = ThemeStoreNet.download(base, theme) { p ->
+                    val file = ThemeCache.getOrDownload(context, base, theme) { p ->
                         scope.launch { progress = p }
                     }
-                    try {
-                        val parsed = parseThemePackage(file, dark)
-                        applyTheme(context, parsed, settings, themeConfig, cardConfig)
-                    } finally {
-                        file.delete()
-                    }
+                    val parsed = parseThemePackage(file, dark)
+                    applyTheme(context, parsed, settings, themeConfig, cardConfig)
                 }
             }
             busy = false
             result.onSuccess {
+                cachedThemes = ThemeCache.loadThemes(context)
                 Toast.makeText(context, "Applied: ${theme.name}", Toast.LENGTH_SHORT).show()
                 selected = null
                 onDismiss()
@@ -707,10 +876,17 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp),
             ) {
-                items(listOf("All", "Adaptive", "Dynamic", "cute", "anime", "light", "dark")) { item ->
+                items(listOf("All", "Adaptive", "Dynamic", "cute", "anime", "light", "dark", "My Downloads")) { item ->
                     FilterChip(
-                        selected = tag == item,
-                        onClick = { tag = item },
+                        selected = if (item == "My Downloads") showDownloads else !showDownloads && tag == item,
+                        onClick = {
+                            if (item == "My Downloads") {
+                                showDownloads = !showDownloads
+                            } else {
+                                showDownloads = false
+                                tag = item
+                            }
+                        },
                         label = { Text(item) },
                     )
                 }
@@ -719,11 +895,11 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
             Spacer(modifier = Modifier.height(10.dp))
 
             when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                loading && !showDownloads -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
 
-                error != null -> Column(
+                error != null && !showDownloads -> Column(
                     modifier = Modifier.fillMaxSize().padding(24.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
