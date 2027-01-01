@@ -981,7 +981,7 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                         ) {
                             TextButton(onClick = {
                                 resetTheme(context, settings, themeConfig, cardConfig)
-                        appliedKey = ""
+                                appliedKey = ""
                                 Toast.makeText(context, "Theme reset", Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             }) {
