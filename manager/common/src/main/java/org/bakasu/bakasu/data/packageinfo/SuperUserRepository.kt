@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import androidx.core.net.toUri
 import com.topjohnwu.superuser.io.SuFile
@@ -159,7 +160,7 @@ class SuperUserRepository(
                     // SAF/DocumentsUI can hand back a descriptor whose position is not at
                     // zero after a previous write or metadata read; the native parser uses
                     // plain read() and would reject the magic on a non-zero offset.
-                    Os.lseek(descriptor.fileDescriptor, 0L, Os.SEEK_SET)
+                    Os.lseek(descriptor.fileDescriptor, 0L, OsConstants.SEEK_SET)
                     profileRepository.restoreAllowlist(descriptor.fd)
                 }
             when (status) {
