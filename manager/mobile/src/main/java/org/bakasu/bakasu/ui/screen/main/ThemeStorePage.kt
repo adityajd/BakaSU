@@ -114,6 +114,7 @@ private data class StoreTheme(
     val tags: List<String>,
     val adaptive: Boolean,
     val dynamic: Boolean,
+    val r18: Boolean,
     val size: Long,
     val sha256: String,
     val path: String,
@@ -227,6 +228,7 @@ private object ThemeStoreNet {
                 tags = tags,
                 adaptive = o.optBoolean("adaptive", false),
                 dynamic = o.optBoolean("dynamic", false),
+                r18 = o.optBoolean("r18", false),
                 size = o.optLong("size", 0L),
                 sha256 = o.optString("sha256", ""),
                 path = path,
@@ -344,6 +346,7 @@ private object ThemeCache {
         entry.put("tags", JSONArray(theme.tags))
         entry.put("adaptive", theme.adaptive)
         entry.put("dynamic", theme.dynamic)
+        entry.put("r18", theme.r18)
         entry.put("size", theme.size)
         entry.put("sha256", theme.sha256)
         entry.put("path", theme.path)
@@ -384,6 +387,7 @@ private object ThemeCache {
                 tags = if (tagsJson != null) (0 until tagsJson.length()).map { tagsJson.optString(it) } else emptyList(),
                 adaptive = o.optBoolean("adaptive", false),
                 dynamic = o.optBoolean("dynamic", false),
+                r18 = o.optBoolean("r18", false),
                 size = o.optLong("size", 0L),
                 sha256 = o.optString("sha256", ""),
                 path = o.optString("path", ""),
@@ -570,6 +574,7 @@ private fun applyTheme(
     settings: AppSettingsRepository,
     themeConfig: ThemeConfig,
     cardConfig: CardConfig,
+    appliedKey: String = "",
 ) {
     val bgFile = File(context.filesDir, "home_background.png")
     if (parsed.background != null) {
@@ -612,6 +617,7 @@ private fun applyTheme(
         if (parsed.keyColor != null) putInt("key_color", parsed.keyColor) else remove("key_color")
         if (parsed.cardAlpha != null) putFloat("card_alpha", parsed.cardAlpha) else remove("card_alpha")
         putBoolean("header_glass", parsed.header == null)
+        if (appliedKey.isBlank()) remove("applied_key") else putString("applied_key", appliedKey)
         apply()
     }
 }
@@ -733,6 +739,7 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
     var showSources by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
     var cachedThemes by remember { mutableStateOf(ThemeCache.loadThemes(context)) }
+    var appliedKey by remember { mutableStateOf(prefs.getString("applied_key", "") ?: "") }
     var fullPreviewPaths by remember { mutableStateOf<List<String>>(emptyList()) }
     var fullPreviewIndex by remember { mutableIntStateOf(0) }
 
@@ -783,6 +790,8 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
 
                 "Dynamic" -> theme.dynamic
 
+                "r18" -> theme.r18
+
                 else -> theme.tags.any { it.equals(tag, ignoreCase = true) } ||
                     theme.name.contains(tag, ignoreCase = true)
             }
@@ -809,11 +818,13 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                         scope.launch { progress = p }
                     }
                     val parsed = parseThemePackage(file, dark)
-                    applyTheme(context, parsed, settings, themeConfig, cardConfig)
+                    val key = "${theme.id}@v${theme.version}"
+                    applyTheme(context, parsed, settings, themeConfig, cardConfig, key)
                 }
             }
             busy = false
             result.onSuccess {
+                appliedKey = prefs.getString("applied_key", "") ?: ""
                 cachedThemes = ThemeCache.loadThemes(context)
                 Toast.makeText(context, "Applied: ${theme.name}", Toast.LENGTH_SHORT).show()
                 selected = null
@@ -881,11 +892,22 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            val tagChips = remember(themes, cachedThemes, showDownloads) {
+                val source = if (showDownloads) cachedThemes else themes
+                val counts = source.flatMap { it.tags }.groupingBy { it.lowercase(Locale.ROOT) }.eachCount()
+                val dynamicTags = counts.entries
+                    .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                    .take(24)
+                    .map { it.key }
+                listOf("All", "Adaptive", "Dynamic", "r18") + dynamicTags +
+                    listOf("cute", "anime", "light", "dark", "pink", "blue", "minimal", "purple", "gradient")
+                        .filter { it.lowercase(Locale.ROOT) !in dynamicTags }
+            }
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp),
             ) {
-                items(listOf("All", "Adaptive", "Dynamic", "cute", "anime", "light", "dark", "My Downloads")) { item ->
+                items(tagChips + "My Downloads") { item ->
                     FilterChip(
                         selected = chipSelected(item, showDownloads, tag),
                         onClick = {
@@ -918,6 +940,7 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                     TextButton(onClick = { reload() }) { Text("Retry") }
                     TextButton(onClick = {
                         resetTheme(context, settings, themeConfig, cardConfig)
+                        appliedKey = ""
                         Toast.makeText(context, "Theme reset", Toast.LENGTH_SHORT).show()
                         onDismiss()
                     }) {
@@ -940,7 +963,12 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             row.forEach { theme ->
                                 Box(modifier = Modifier.weight(1f)) {
-                                    ThemeCard(theme = theme, base = base, onClick = { selected = theme })
+                                    ThemeCard(
+                                        theme = theme,
+                                        base = base,
+                                        applied = appliedKey == "${theme.id}@v${theme.version}",
+                                        onClick = { selected = theme },
+                                    )
                                 }
                             }
                             if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
@@ -953,6 +981,7 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                         ) {
                             TextButton(onClick = {
                                 resetTheme(context, settings, themeConfig, cardConfig)
+                        appliedKey = ""
                                 Toast.makeText(context, "Theme reset", Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             }) {
@@ -1004,7 +1033,8 @@ fun ThemeStoreOverlay(onDismiss: () -> Unit) {
                 },
                 confirmButton = {
                     TextButton(enabled = !busy, onClick = { install(theme, darkMode) }) {
-                        Text("Download & Apply")
+                        val isApplied = appliedKey == "${theme.id}@v${theme.version}"
+                        Text(if (isApplied) "Re-apply" else "Download & Apply")
                     }
                 },
                 dismissButton = {
@@ -1147,6 +1177,7 @@ private fun chipSelected(item: String, showDownloads: Boolean, tag: String): Boo
 private fun ThemeCard(
     theme: StoreTheme,
     base: String,
+    applied: Boolean,
     onClick: () -> Unit,
 ) {
     val preview = rememberPreview(base, theme.previewPath)
@@ -1173,7 +1204,29 @@ private fun ThemeCard(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                if (theme.adaptive) {
+                if (applied) {
+                    Text(
+                        text = "Applied",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .background(Color(0xFF1F9D55), CircleShape)
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                } else if (theme.r18) {
+                    Text(
+                        text = "18+",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .background(Color(0xFFB3261E).copy(alpha = 0.85f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                } else if (theme.adaptive) {
                     Text(
                         text = "Adaptive",
                         fontSize = 10.sp,
